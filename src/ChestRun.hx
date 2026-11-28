@@ -9,8 +9,13 @@ import haxe.Timer;
 
 /**
  * Opens chests of one kind, one request at a time, so the account the server answers is read whole
- * between two. A key comes from the keys owned, or from gold when none is left and `payGold` is on.
+ * between two. A key comes from the keys owned, and from gold for the chests those keys do not cover.
  * A chest the server is still busy with is retried once; a full storage stops the run before opening.
+ *
+ * The item boxes open without a key, as the game opens them: their key is not a thing the shop
+ * sells, so buying it is refused by the server. A purchase the server refuses is tried again a
+ * few times before the run gives up, and a chest whose loot no longer fits in the account's
+ * stacks is not opened at all, so no gold is spent for nothing.
  */
 class ChestRun {
 	/** Seconds a request may take before the run gives up. */
@@ -18,6 +23,18 @@ class ChestRun {
 
 	/** Seconds to wait before retrying the chests the server was still busy with. */
 	static inline final RETRY_DELAY = 1.2;
+
+	/** Seconds to wait before buying the key again after the server refused the purchase. */
+	static inline final BUY_RETRY_DELAY = 1.5;
+
+	/** How many times a refused purchase is tried again before the run gives up. */
+	static inline final BUY_RETRIES = 3;
+
+	/** The small item box: the game opens it without a key. */
+	public static inline final SMALL_BOX = 60005;
+
+	/** The royal item box: the game opens it without a key. */
+	public static inline final ROYAL_BOX = 60006;
 
 	/** How many are to be opened, and how many were. */
 	public var total:Int = 0;
@@ -37,9 +54,10 @@ class ChestRun {
 
 	var gmId:Int;
 
-	var payGold:Bool;
-
 	var fullInventory:Bool;
+
+	/** What the server charges in gold for opening one chest of the kind: a key's price, or a box's. */
+	var charge:Float;
 
 	/** The chest rows left to open, by database id. */
 	var rows:Array<UInt> = [];
@@ -56,6 +74,11 @@ class ChestRun {
 	/** How many keys were bought for this run, so a key that never arrives cannot be bought twice. */
 	var bought:Int = 0;
 
+	/** How many times the purchase of a key was refused, and when it is tried again. */
+	var buyTries:Int = 0;
+
+	var buyRetryAt:Float = -1;
+
 	/** The hero the game opens them for: the one picked in the inventory. */
 	var heroId:UInt = 0;
 
@@ -65,11 +88,11 @@ class ChestRun {
 
 	var onDone:Void->Void;
 
-	public function new(facade:DBFacade, gmId:Int, payGold:Bool, fullInventory:Bool, onDone:Void->Void) {
+	public function new(facade:DBFacade, gmId:Int, fullInventory:Bool, charge:Float, onDone:Void->Void) {
 		this.facade = facade;
 		this.gmId = gmId;
-		this.payGold = payGold;
 		this.fullInventory = fullInventory;
+		this.charge = charge;
 		this.onDone = onDone;
 	}
 
@@ -121,6 +144,7 @@ class ChestRun {
 		if (finished)
 			return;
 		stoppedByPlayer = true;
+		buyRetryAt = 0;
 		if (busy)
 			return;
 		retryAt = 0;
@@ -134,6 +158,13 @@ class ChestRun {
 		if (retryAt > 0) {
 			if (!busy && now >= retryAt) {
 				retryAt = 0;
+				next();
+			}
+			return;
+		}
+		if (buyRetryAt > 0) {
+			if (!busy && now >= buyRetryAt) {
+				buyRetryAt = 0;
 				next();
 			}
 			return;
@@ -174,9 +205,43 @@ class ChestRun {
 			return "run_busy";
 		if (failed == "STORAGE")
 			return "run_storage_full";
+		if (failed == "STACKS")
+			return "run_stacks_full";
+		if (failed == "GOLD")
+			return "run_gold_short";
 		if (failed == "PARTIAL")
 			return "run_partial";
 		return "run_stopped";
+	}
+
+	/**
+	 * Whether a kind of chest needs a key to be opened. The item boxes do not: the game opens them
+	 * without one, and their key is not a thing the shop sells.
+	 */
+	public static function needsKeyFor(gmId:Int):Bool {
+		return gmId != SMALL_BOX && gmId != ROYAL_BOX;
+	}
+
+	/** Whether this kind of chest needs a key. */
+	function needsKey():Bool {
+		return needsKeyFor(gmId);
+	}
+
+	/**
+	 * Whether the key of this kind of chest can be paid with gold: only the offers the shop sells
+	 * can be bought, and the server refuses the others.
+	 */
+	function keyIsForSale():Bool {
+		var offer = keyOffer();
+		return offer != null && offer.Location == "STORE" && offer.CurrencyType == GMOffer.BASIC_CURRENCY && offer.Price > 0;
+	}
+
+	/**
+	 * Whether the account can still take something this chest can give. A stackable the account
+	 * holds to the top cannot be given again, and the server refuses the chest when that happens.
+	 */
+	function roomForLoot():Bool {
+		return LootTable.hasRoom(facade, gmId);
 	}
 
 	function step():Void {
@@ -191,12 +256,28 @@ class ChestRun {
 			openNext();
 			return;
 		}
-		if (keysLeft() <= 0) {
-			if (payGold && bought < total && goldCanBuy() && goldLeft() >= price()) {
+		// Nothing this chest can give would fit the account: opening it would be refused, and the
+		// key paid for it would be gold spent for nothing.
+		if (!roomForLoot()) {
+			Log.write("no room: stacks are full");
+			failed = "STACKS";
+			finish();
+			return;
+		}
+		if (needsKey() && keysLeft() <= 0) {
+			if (bought < total && keyIsForSale() && goldLeft() >= price()) {
 				buyKey();
 				return;
 			}
 			failed = "NO_KEYS";
+			finish();
+			return;
+		}
+		// A chest the server charges gold for, the item boxes among them: with nothing to pay it
+		// would be refused, and the run stops before it is even asked for.
+		if (charge > 0 && goldLeft() < charge) {
+			Log.write("no gold: " + Std.int(goldLeft()) + " < " + Std.int(charge));
+			failed = "GOLD";
 			finish();
 			return;
 		}
@@ -286,14 +367,14 @@ class ChestRun {
 
 	function buyKey():Void {
 		var offer = keyOffer();
-		if (offer == null) {
-			Log.write("buy: no key offer");
+		if (offer == null || !keyIsForSale()) {
+			Log.write("buy: no key offer for sale");
 			failed = "NO_KEYS";
 			finish();
 			return;
 		}
 		Log.write("buy: offer=" + offer.Id + " price=" + offer.Price + " currency=" + offer.CurrencyType + " gold=" + Std.int(goldLeft())
-			+ " keys=" + keysLeft());
+			+ " keys=" + keysLeft() + " try=" + buyTries);
 		busy = true;
 		waitingSince = Timer.stamp();
 		try {
@@ -321,7 +402,10 @@ class ChestRun {
 
 	function onOpenFailed():Void {
 		busy = false;
-		failed = "REJECTED";
+		// A chest the account cannot hold the loot of is refused by the server: say so, not that
+		// the chest itself was refused.
+		failed = roomForLoot() ? "REJECTED" : "STACKS";
+		Log.write("open failed: " + failed);
 		finish();
 	}
 
@@ -333,6 +417,8 @@ class ChestRun {
 	function onBought(details:Dynamic):Void {
 		busy = false;
 		bought++;
+		buyTries = 0;
+		buyRetryAt = 0;
 		var keys = keysLeft();
 		Log.write("bought: keys=" + keys + " opened=" + opened + " bought=" + bought);
 		if (keys > 0)
@@ -352,14 +438,22 @@ class ChestRun {
 		}
 	}
 
-	/** The purchase failed: the RPC hands the fault over, as its error callback. */
+	/**
+	 * The purchase failed: the RPC hands the fault over, as its error callback. The server may be
+	 * busy for a moment, so the purchase is tried again a few times before the run gives up.
+	 */
 	function onBuyFailed(fault:Dynamic):Void {
 		busy = false;
 		var text = "?";
 		try {
 			text = Std.string(fault);
 		} catch (error:Dynamic) {}
-		Log.write("buy failed: " + text);
+		Log.write("buy failed (" + buyTries + "): " + text);
+		if (buyTries < BUY_RETRIES && !stoppedByPlayer) {
+			buyTries++;
+			buyRetryAt = Timer.stamp() + BUY_RETRY_DELAY;
+			return;
+		}
 		failed = "BUY_FAILED";
 		finish();
 	}
@@ -385,6 +479,7 @@ class ChestRun {
 		finished = true;
 		busy = false;
 		retryAt = 0;
+		buyRetryAt = 0;
 		Log.flush();
 		if (onDone != null)
 			onDone();
@@ -416,10 +511,5 @@ class ChestRun {
 		var offer = keyOffer();
 		return offer == null ? 0 : offer.Price;
 	}
-
-	/** Whether the key's offer is paid in gold, the only currency its popup's coin button spends. */
-	function goldCanBuy():Bool {
-		var offer = keyOffer();
-		return offer != null && offer.Price > 0 && offer.CurrencyType == GMOffer.BASIC_CURRENCY;
-	}
 }
+

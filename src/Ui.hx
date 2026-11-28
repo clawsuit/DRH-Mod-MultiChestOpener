@@ -1,29 +1,63 @@
 package mods.multi_chest_opener;
 
+import openfl.display.Graphics;
 import openfl.filters.GlowFilter;
 import openfl.text.TextField;
 import openfl.text.TextFormat;
 import openfl.text.TextFormatAlign;
 
-/** The colours and the labels the panel is drawn with. */
+/**
+ * The colours, the shapes and the labels the panel is drawn with.
+ *
+ * The palette is the game's own: dark wood for the body, bronze for the rim and gold for what is
+ * looked at. Depth is made of flat layers, since a gradient fill would not compile in the batch this
+ * mod ships in: a shadow under a raised plate, a hairline of light along its top, and a recess for
+ * what is read rather than pressed.
+ */
 class Ui {
-	public static inline final GOLD = 0xF2C14E;
+	// --- gold: borders, titles, the primary action ---
+	public static inline final GOLD = 0xF3C64E;
 
-	public static inline final GOLD_DARK = 0x8C6A2A;
+	public static inline final GOLD_LIGHT = 0xFFE7A8;
 
-	public static inline final PARCHMENT = 0x3A2412;
+	public static inline final GOLD_DARK = 0x8A6624;
 
-	public static inline final PANEL = 0x241408;
+	// --- wood: the plates the window is built from ---
+	public static inline final PANEL = 0x1E1309;
 
-	public static inline final INK = 0x120A04;
+	public static inline final PARCHMENT = 0x33200F;
 
-	public static inline final TEXT = 0xFFF1D0;
+	public static inline final RECESS = 0x140C06;
 
-	public static inline final DIM = 0xC4A87C;
+	public static inline final BRONZE = 0x5A3D18;
 
+	public static inline final INK = 0x0B0703;
+
+	/** What an unavailable control shows. */
+	public static inline final DISABLED = 0x24170D;
+
+	// --- text ---
+	public static inline final TEXT = 0xFFF3D6;
+
+	public static inline final DIM = 0xC8AC84;
+
+	public static inline final FAINT = 0x8A7358;
+
+	// --- state ---
 	public static inline final GREEN = 0x8CE05E;
 
-	public static inline final RED = 0xE8704A;
+	public static inline final RED = 0xE8604A;
+
+	public static inline final DANGER = 0xA83224;
+
+	public static inline final DANGER_OVER = 0xD9583A;
+
+	public static inline final ACCENT = 0xE8B23B;
+
+	public static inline final ACCENT_OVER = 0xFFDC8C;
+
+	/** The radius every plate shares, so the whole window reads as one piece. */
+	public static inline final RADIUS = 10.0;
 
 	/** One filter for every label: a new GlowFilter per field costs a render pass each. */
 	static var glow:GlowFilter = null;
@@ -51,6 +85,55 @@ class Ui {
 	public static function set(field:TextField, value:String):Void {
 		if (field != null && field.text != value)
 			field.text = value;
+	}
+
+	/**
+	 * A raised plate: the shadow under it, the body, a hairline of light along its top edge and its
+	 * border. `rim` draws the border, as a control that state has no use for a coloured one.
+	 */
+	public static function slab(g:Graphics, x:Float, y:Float, width:Float, height:Float, radius:Float, fill:Int, border:Int = -1,
+			alpha:Float = 1, rim:Bool = true):Void {
+		if (alpha > 0) {
+			g.beginFill(INK, 0.45 * alpha);
+			g.drawRoundRect(x + 1, y + 3, width, height, radius, radius);
+			g.endFill();
+			g.beginFill(fill, alpha);
+			g.drawRoundRect(x, y, width, height, radius, radius);
+			g.endFill();
+			// One hairline of light along the top: a plate lit from above, without a gradient.
+			g.beginFill(0xF7E3B8, 0.16 * alpha);
+			g.drawRoundRect(x + 2, y + 1.5, width - 4, 1.5, 1, 1);
+			g.endFill();
+		}
+		if (rim && border >= 0) {
+			g.lineStyle(2, border, 1);
+			g.drawRoundRect(x, y, width, height, radius, radius);
+		}
+	}
+
+	/**
+	 * A recess: what is read, not pressed. A flat dark plate inside its border, with nothing drawn
+	 * over it: an inner band would read as a second box inside the first one.
+	 */
+	public static function recess(g:Graphics, x:Float, y:Float, width:Float, height:Float, radius:Float, border:Int = -1, fill:Int = 0x140C06):Void {
+		g.beginFill(fill, 1);
+		g.drawRoundRect(x, y, width, height, radius, radius);
+		g.endFill();
+		if (border >= 0) {
+			g.lineStyle(2, border, 0.95);
+			g.drawRoundRect(x, y, width, height, radius, radius);
+		}
+	}
+
+	/** A small diamond, the ornament the game puts at the ends of a title. */
+	public static function diamond(g:Graphics, x:Float, y:Float, size:Float, color:Int):Void {
+		g.beginFill(color, 1);
+		g.moveTo(x, y - size);
+		g.lineTo(x + size, y);
+		g.lineTo(x, y + size);
+		g.lineTo(x - size, y);
+		g.lineTo(x, y - size);
+		g.endFill();
 	}
 
 	/** A rarity colour, or a pale one when it is too dark to read over the panel. */

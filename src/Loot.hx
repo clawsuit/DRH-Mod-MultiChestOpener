@@ -4,6 +4,8 @@ import account.ItemInfo;
 import facade.DBFacade;
 import facade.GameMasterLocale;
 import gameMasterDictionary.GMNpc;
+import gameMasterDictionary.GMLegendaryModifier;
+import gameMasterDictionary.GMModifier;
 import gameMasterDictionary.GMOffer;
 import gameMasterDictionary.GMRarity;
 import gameMasterDictionary.GMStackable;
@@ -36,6 +38,12 @@ class Loot {
 	public var typeName:String = "";
 
 	public var modNames:Array<String> = [];
+
+	/** The icons of the weapon`s abilities: the game`s own modifier icons, by class. */
+	public var modIcons:Array<String> = [];
+
+	/** The SWF those icons live in. */
+	public var modSwf:String = "";
 
 	public var legendary:Bool = false;
 
@@ -98,12 +106,22 @@ class Loot {
 			if (typeName != null)
 				loot.typeName = typeName.toUpperCase();
 		} catch (error:Dynamic) {}
+		loot.modSwf = "Resources/Art2D/Icons/Modifier/db_icons_modifier.swf";
 		var j = 0;
 		while (j < modifiers.length) {
-			var modName = GameMasterLocale.getGameMasterSubString("MODIFIER_NAME", modifiers[j].Constant);
+			var constant = modifiers[j].Constant;
+			var modName = GameMasterLocale.getGameMasterSubString("MODIFIER_NAME", constant);
 			if (modName != null)
 				loot.modNames.push(modName.toUpperCase());
+			var icon = modifierIcon(facade, constant);
+			if (icon != null)
+				loot.modIcons.push(icon);
 			j++;
+		}
+		if (item.legendaryModifier > 0) {
+			var legendary = legendaryIcon(facade, Std.int(item.legendaryModifier));
+			if (legendary != null)
+				loot.modIcons.push(legendary);
 		}
 		return loot;
 	}
@@ -156,6 +174,26 @@ class Loot {
 		return loot;
 	}
 
+	/** The icon class of a modifier, as the game draws it beside the weapon`s name. */
+	static function modifierIcon(facade:DBFacade, constant:String):String {
+		try {
+			var modifier:GMModifier = cast facade.gameMaster.modifiersByConstant.itemFor(constant);
+			if (modifier != null && modifier.IconName != null && modifier.IconName != "")
+				return modifier.IconName;
+		} catch (error:Dynamic) {}
+		return null;
+	}
+
+	/** The icon class of the weapon`s legendary ability, when it carries one. */
+	static function legendaryIcon(facade:DBFacade, id:Int):String {
+		try {
+			var modifier:GMLegendaryModifier = cast facade.gameMaster.legendaryModifiersById.itemFor(id);
+			if (modifier != null && modifier.IconName != null && modifier.IconName != "")
+				return modifier.IconName;
+		} catch (error:Dynamic) {}
+		return null;
+	}
+
 	static function field(source:Dynamic, key:String):Int {
 		if (source == null)
 			return 0;
@@ -170,5 +208,6 @@ class Loot {
 		return Std.int(value);
 	}
 }
+
 
 

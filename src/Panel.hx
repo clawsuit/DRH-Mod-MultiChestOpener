@@ -3,39 +3,80 @@ package mods.multi_chest_opener;
 import openfl.display.Shape;
 import openfl.display.Sprite;
 import openfl.events.MouseEvent;
+import openfl.geom.Point;
+import openfl.geom.Rectangle;
 import openfl.text.TextField;
 import openfl.text.TextFormatAlign;
 
 /**
  * The chest window, drawn in the game's browns and golds: the amount to open or abandon, the run's
  * progress, and the loot as a grid of the items' own icons. Its words come from `Strings`.
+ *
+ * The window is a plate of dark wood under a gold rim: a title banner, one row of chips for what the
+ * account holds, the amount picked as a large numeral, the cost in a recess, and one gold action. It
+ * is laid out dense on purpose: the rows follow each other without a stretch of empty wood.
  */
 class Panel {
-	static inline final W = 640.0;
+	static inline final W = 700.0;
 
-	static inline final H = 460.0;
+	static inline final H = 490.0;
 
 	/** The loot grid: cells of a slot with its icon, and its name under it. */
 	static inline final COLS = 4;
 
 	static inline final ROWS = 3;
 
-	static inline final CELL_W = 104.0;
+	static inline final CELL_W = 128.0;
 
-	static inline final CELL_H = 96.0;
+	static inline final CELL_H = 100.0;
 
-	static inline final GAP = 6.0;
+	static inline final GAP = 10.0;
 
-	static inline final SLOT = 70.0;
+	static inline final SLOT = 74.0;
 
 	/** The card shown when the cursor rests on a loot cell. */
-	static inline final TIP_W = 256.0;
+	static inline final TIP_W = 280.0;
+
+	// --- the picker's rows, from the top of the window down ---
+	static inline final NAME_Y = 66.0;
+
+	static inline final CHIPS_Y = 100.0;
+
+	static inline final CHIP_H = 40.0;
+
+	static inline final CHIP_GAP = 10.0;
+
+	static inline final CHIP_MARGIN = 24.0;
+
+	static inline final AMOUNT_Y = 150.0;
+
+	static inline final AMOUNT_H = 44.0;
+
+	static inline final CAP_Y = 196.0;
+
+	static inline final STEPS_Y = 220.0;
+
+	static inline final SLIDER_Y = 236.0;
+
+	static inline final RAIL_X = 90.0;
+
+	static inline final RAIL_W = 520.0;
+
+	static inline final LABEL_Y = 256.0;
+
+	static inline final COST_Y = 276.0;
+
+	static inline final NOTE_Y = 312.0;
+
+	static inline final CONTROLS_Y = 352.0;
+
+	static inline final FOOT_Y = 412.0;
 
 	public var onOpen:Null<Int->Void>;
 
 	public var onAbandon:Null<Int->Void>;
 
-	public var onGold:Null<Bool->Void>;
+
 
 	public var onClose:Null<Void->Void>;
 
@@ -51,7 +92,11 @@ class Panel {
 
 	var window:Sprite;
 
+	var titleBanner:Shape;
+
 	var title:TextField;
+
+	var closeBg:Shape;
 
 	var langBg:Shape;
 
@@ -65,13 +110,23 @@ class Panel {
 
 	var chestName:TextField;
 
-	var info:TextField;
+	var chips:Shape;
 
-	var caption:TextField;
+	var chip1Title:TextField;
 
-	var minLabel:TextField;
+	var chip1Value:TextField;
 
-	var maxLabel:TextField;
+	var chip2Title:TextField;
+
+	var chip2Value:TextField;
+
+	var chip3Title:TextField;
+
+	var chip3Value:TextField;
+
+	var amount:TextField;
+
+	var amountCaption:TextField;
 
 	var slider:Slider;
 
@@ -79,31 +134,39 @@ class Panel {
 
 	var plusBtn:Btn;
 
+	var minLabel:TextField;
+
+	var maxLabel:TextField;
+
+	var costBg:Shape;
+
 	var cost:TextField;
 
 	var note:TextField;
 
 	var gameBtn:Btn;
 
-	var goldBtn:Btn;
+
 
 	var cancelBtn:Btn;
 
 	var openBtn:Btn;
 
-	var busyLabel:TextField;
+	var busyTitle:TextField;
 
 	var busyCount:TextField;
 
 	var busyInfo:TextField;
 
-	var bar:Sprite;
+	var bar:Shape;
 
 	var stopBtn:Btn;
 
 	var lootInfo:TextField;
 
 	var pageLabel:TextField;
+
+	var pageDots:Shape;
 
 	var grid:Sprite;
 
@@ -142,9 +205,18 @@ class Panel {
 
 	var pValue:Int = 1;
 
-	var pPayGold:Bool = true;
+
 
 	var pAbandon:Bool = false;
+
+	/** Whether this kind of chest is opened with a key: the item boxes are not. */
+	var pNeedsKey:Bool = true;
+
+	/** What the account cannot take from this chest, said in red. */
+	var pWarning:String = null;
+
+	/** The item the account is one short of to fill a stack. */
+	var pHint:String = null;
 
 	var awaitConfirm:Bool = false;
 
@@ -174,27 +246,24 @@ class Panel {
 
 	var viewHeight:Float = 0;
 
+	/** The overlay this panel draws in: its own coordinates are the ones the drawing uses. */
+	var overlay:Sprite;
+
+	/** The whole screen, in the overlay's coordinates. */
+	var area:Rectangle;
+
 	var shown:Bool = false;
 
 	public function new(overlay:Sprite, width:Float, height:Float) {
+		this.overlay = overlay;
 		viewWidth = width;
 		viewHeight = height;
-
-		scale = 1.0;
-		var fitX = width * 0.92 / W;
-		var fitY = height * 0.92 / H;
-		if (fitX < scale)
-			scale = fitX;
-		if (fitY < scale)
-			scale = fitY;
-		if (scale < 0.6)
-			scale = 0.6;
+		refreshArea();
+		fitScale();
 
 		holder = new Sprite();
 		backdrop = new Sprite();
-		backdrop.graphics.beginFill(0x000000, 0.58);
-		backdrop.graphics.drawRect(0, 0, width, height);
-		backdrop.graphics.endFill();
+		drawBackdrop();
 		holder.addChild(backdrop);
 
 		window = newWindow();
@@ -210,13 +279,85 @@ class Panel {
 		show(pick);
 	}
 
+	/**
+	 * The screen in the overlay's own coordinates. The view size the api reports is not it: the
+	 * overlay may be scaled by the game, so the two corners are laid over the stage and read back
+	 * here. Without a stage the reported view is used as it comes.
+	 */
+	function refreshArea():Void {
+		area = null;
+		var stage = overlay == null ? null : overlay.stage;
+		if (stage != null && stage.stageWidth > 1 && stage.stageHeight > 1) {
+			try {
+				var topLeft = overlay.globalToLocal(new Point(0, 0));
+				var bottomRight = overlay.globalToLocal(new Point(stage.stageWidth, stage.stageHeight));
+				var width = bottomRight.x - topLeft.x;
+				var height = bottomRight.y - topLeft.y;
+				if (width > 1 && height > 1) {
+					area = new Rectangle(topLeft.x, topLeft.y, width, height);
+					viewWidth = width;
+					viewHeight = height;
+				}
+			} catch (error:Dynamic) {}
+		}
+		if (area == null)
+			area = new Rectangle(0, 0, viewWidth <= 0 ? W : viewWidth, viewHeight <= 0 ? H : viewHeight);
+	}
+
+	/** The window shrinks to fit the screen, never below the smallest size it stays readable at. */
+	function fitScale():Void {
+		scale = 1.0;
+		var fitX = area.width * 0.9 / W;
+		var fitY = area.height * 0.88 / H;
+		if (fitX < scale)
+			scale = fitX;
+		if (fitY < scale)
+			scale = fitY;
+		if (scale < 0.6)
+			scale = 0.6;
+	}
+
+	/** The dim layer over the whole screen, with a soft pool of shadow under the window. */
+	function drawBackdrop():Void {
+		var g = backdrop.graphics;
+		g.clear();
+		g.beginFill(0x000000, 0.62);
+		g.drawRect(area.x, area.y, area.width, area.height);
+		g.endFill();
+		var cx = area.x + area.width / 2;
+		var cy = area.y + area.height / 2;
+		var w = W * scale;
+		var h = H * scale;
+		var i = 3;
+		while (i >= 1) {
+			var grow = i * 22;
+			g.beginFill(0x000000, 0.05);
+			g.drawRoundRect(cx - w / 2 - grow, cy - h / 2 - grow, w + grow * 2, h + grow * 2, 22 + grow, 22 + grow);
+			g.endFill();
+			i--;
+		}
+	}
+
+	/** Re-reads the screen and puts the window back in its middle: the stage may arrive later. */
+	function relayout():Void {
+		refreshArea();
+		fitScale();
+		drawBackdrop();
+		if (window != null) {
+			window.scaleX = window.scaleY = scale;
+			window.x = area.x + (area.width - W * scale) / 2;
+			window.y = area.y + (area.height - H * scale) / 2;
+		}
+		hideTip();
+	}
+
 	public function isShown():Bool {
 		return shown;
 	}
 
 	/** The picker: the chest, what the account holds, and where the slider starts. */
-	public function ask(name:String, color:Int, available:Int, keys:Int, gold:Float, price:Float, max:Int, value:Int, payGold:Bool,
-			abandon:Bool):Void {
+	public function ask(name:String, color:Int, available:Int, keys:Int, gold:Float, price:Float, max:Int, value:Int,
+			abandon:Bool, needsKey:Bool = true, warning:String = null, hint:String = null):Void {
 		pName = name;
 		pColor = color;
 		pAvailable = available;
@@ -225,11 +366,14 @@ class Panel {
 		pPrice = price;
 		pMax = max;
 		pValue = value;
-		pPayGold = payGold;
 		pAbandon = abandon;
+		pNeedsKey = needsKey;
+		pWarning = warning;
+		pHint = hint;
 		awaitConfirm = false;
 		confirmSpend = 0;
 		mode = 0;
+		relayout();
 		show(pick);
 		slider.setMax(max);
 		slider.setValue(value);
@@ -237,13 +381,16 @@ class Panel {
 	}
 
 	/** The picker's numbers, after a change of gold spending and of the range it allows. */
-	public function numbers(available:Int, keys:Int, gold:Float, price:Float, max:Int, payGold:Bool):Void {
+	public function numbers(available:Int, keys:Int, gold:Float, price:Float, max:Int, needsKey:Bool = true,
+			warning:String = null, hint:String = null):Void {
 		pAvailable = available;
 		pKeys = keys;
 		pGold = gold;
 		pPrice = price;
 		pMax = max;
-		pPayGold = payGold;
+		pNeedsKey = needsKey;
+		pWarning = warning;
+		pHint = hint;
 		awaitConfirm = false;
 		confirmSpend = 0;
 		if (mode == 0)
@@ -323,7 +470,7 @@ class Panel {
 		}
 		var fromKeys = wanted < pKeys ? wanted : pKeys;
 		var bought = wanted - fromKeys;
-		if (bought > 0 && !awaitConfirm) {
+		if (bought > 0 && pPrice > 0 && !awaitConfirm) {
 			awaitConfirm = true;
 			confirmSpend = bought * pPrice;
 			renderCost();
@@ -357,6 +504,7 @@ class Panel {
 			slider.dispose();
 		if (window.parent != null)
 			window.parent.removeChild(window);
+		relayout();
 		window = newWindow();
 		buildWindow();
 	}
@@ -364,15 +512,15 @@ class Panel {
 	function newWindow():Sprite {
 		var frame = new Sprite();
 		frame.scaleX = frame.scaleY = scale;
-		frame.x = (viewWidth - W * scale) / 2;
-		frame.y = (viewHeight - H * scale) / 2;
+		frame.x = area.x + (area.width - W * scale) / 2;
+		frame.y = area.y + (area.height - H * scale) / 2;
 		return frame;
 	}
 
 	function buildWindow():Void {
 		holder.addChild(window);
 		drawWindow();
-		drawLanguage();
+		drawHeader();
 		buildPages();
 		renderMode();
 	}
@@ -390,40 +538,114 @@ class Panel {
 		}
 	}
 
+	// --- the picker ---
+
 	function renderPick():Void {
 		Ui.set(title, pAbandon ? Strings.t("abandon_title") : Strings.t("pick_title"));
 		Ui.set(chestName, pName == null ? "" : pName.toUpperCase());
 		chestName.textColor = Ui.readable(pColor);
+
+		// The chips: what the account holds of this chest, in the order it is looked at.
+		var shownChips = chipCount();
+		var chipW = (W - CHIP_MARGIN * 2 - CHIP_GAP * (shownChips - 1)) / shownChips;
+		var index = 0;
 		if (pAbandon) {
-			Ui.set(info, Strings.t("chests") + " " + pAvailable);
-			goldBtn.root.visible = false;
-			gameBtn.setText(Strings.t("one_by_one"));
-			Ui.set(note, Strings.t("abandon_note"));
-			note.textColor = Ui.RED;
+			setChip(chip1Title, chip1Value, Strings.t("chips_chests"), Std.string(pAvailable), index++, chipW, Ui.TEXT);
 		} else {
-			Ui.set(info, Strings.t("chests") + " " + pAvailable + "        " + Strings.t("keys") + " " + pKeys + "        " + Strings.t("gold")
-				+ " " + Ui.number(pGold));
-			goldBtn.root.visible = true;
-			goldBtn.setText(pPayGold ? Strings.t("pay_yes") : Strings.t("pay_no"));
-			goldBtn.setEnabled(pPrice > 0 && pKeys < pAvailable);
-			gameBtn.setText(Strings.t("game_window"));
-			Ui.set(note, Strings.t("note"));
-			note.textColor = Ui.DIM;
+			setChip(chip1Title, chip1Value, Strings.t("chips_chests"), Std.string(pAvailable), index++, chipW, Ui.TEXT);
+			if (pNeedsKey)
+				setChip(chip2Title, chip2Value, Strings.t("chips_keys"), Std.string(pKeys), index++, chipW, Ui.TEXT);
+			else
+				setChip(chip2Title, chip2Value, Strings.t("chips_keys"), Strings.t("chips_no_key"), index++, chipW, Ui.DIM);
+			if (pNeedsKey)
+				setChip(chip3Title, chip3Value, Strings.t("chips_gold"), Ui.number(pGold), index++, chipW, Ui.GOLD);
 		}
-		Ui.set(caption, Strings.f("max", Std.string(pMax)));
+		var i = index;
+		while (i < 3) {
+			var pair = i == 0 ? chip1Title : (i == 1 ? chip2Title : chip3Title);
+			var value = i == 0 ? chip1Value : (i == 1 ? chip2Value : chip3Value);
+			pair.visible = false;
+			value.visible = false;
+			i++;
+		}
+		drawChips(shownChips, chipW);
+
+		// The gold is spent without asking: a key is bought only for what the keys do not cover.
+		gameBtn.setText(pAbandon ? Strings.t("one_by_one") : Strings.t("game_window"));
+		gameBtn.root.x = (W - 240) / 2;
+		placeGameLabel(240);
+		renderNote();
+
 		Ui.set(minLabel, pMax > 0 ? "1" : "");
 		Ui.set(maxLabel, Std.string(pMax));
 		slider.setMax(pMax);
 		slider.setValue(pValue);
 		pValue = slider.value;
-		openBtn.setEnabled(pMax > 0);
+		openBtn.setEnabled(pMax > 0 && pWarning == null);
 		gameBtn.setEnabled(onGame != null);
 		renderCost();
+	}
+
+	/** How many chips the picker shows now: the chest always, the keys and gold only with a key. */
+	function chipCount():Int {
+		if (pAbandon)
+			return 1;
+		if (!pNeedsKey)
+			return 2;
+		return 3;
+	}
+
+	function setChip(titleField:TextField, valueField:TextField, caption:String, value:String, index:Int, width:Float, color:Int):Void {
+		var x = CHIP_MARGIN + (width + CHIP_GAP) * index;
+		titleField.visible = true;
+		valueField.visible = true;
+		titleField.x = x + 18;
+		titleField.y = CHIPS_Y + 5;
+		titleField.width = width - 28;
+		valueField.x = x + 18;
+		valueField.y = CHIPS_Y + 16;
+		valueField.width = width - 28;
+		valueField.textColor = color;
+		Ui.set(titleField, caption);
+		Ui.set(valueField, value);
+	}
+
+	/** One recess per chip, in the order they are shown: what is read sits in the wood. */
+	function drawChips(count:Int, width:Float):Void {
+		var g = chips.graphics;
+		g.clear();
+		var i = 0;
+		while (i < count) {
+			var x = CHIP_MARGIN + (width + CHIP_GAP) * i;
+			Ui.recess(g, x, CHIPS_Y, width, CHIP_H, 8, Ui.GOLD_DARK);
+			Ui.diamond(g, x + 10, CHIPS_Y + CHIP_H / 2, 3, Ui.GOLD_DARK);
+			i++;
+		}
+	}
+
+	/** The line under the cost: the stacks that are full, the item one short, or the plain note. */
+	function renderNote():Void {
+		if (pWarning != null) {
+			Ui.set(note, pWarning);
+			note.textColor = Ui.RED;
+			return;
+		}
+		if (pHint != null) {
+			Ui.set(note, pHint);
+			note.textColor = Ui.GOLD_LIGHT;
+			return;
+		}
+		Ui.set(note, pAbandon ? Strings.t("abandon_note") : Strings.t("note"));
+		note.textColor = pAbandon ? Ui.RED : Ui.DIM;
 	}
 
 	function renderCost():Void {
 		var wanted = slider.value;
 		pValue = wanted;
+		Ui.set(amount, Std.string(wanted));
+		Ui.set(amountCaption, pAbandon ? Strings.t("amount_abandon") : Strings.t("amount_open"));
+		drawCostPlate();
+
 		if (pAbandon) {
 			var abandonText = wanted == 1 ? Strings.t("abandon_cost_one") : Strings.f("abandon_cost", Std.string(wanted));
 			Ui.set(cost, abandonText);
@@ -444,6 +666,23 @@ class Panel {
 			renderStepButtons();
 			return;
 		}
+		if (!pNeedsKey) {
+			// An item box carries no key, but the server still charges its price when it opens.
+			if (pPrice <= 0) {
+				Ui.set(cost, Strings.t("cost_no_key"));
+				cost.textColor = Ui.DIM;
+			} else {
+				var total = wanted * pPrice;
+				Ui.set(cost, Strings.f("cost_each_gold", Ui.number(pPrice), Ui.number(total)));
+				cost.textColor = total > pGold ? Ui.RED : Ui.DIM;
+			}
+			if (awaitConfirm)
+				openBtn.setText(Strings.f("confirm_gold", Ui.number(confirmSpend)));
+			else
+				openBtn.setText(wanted == 1 ? Strings.t("open_one") : Strings.f("open_many", Std.string(wanted)));
+			renderStepButtons();
+			return;
+		}
 		var fromKeys = wanted < pKeys ? wanted : pKeys;
 		var bought = wanted - fromKeys;
 		var spend = bought * pPrice;
@@ -453,7 +692,7 @@ class Panel {
 		else
 			text = Strings.f("cost_mixed", Std.string(fromKeys), Std.string(bought), Ui.number(spend));
 		Ui.set(cost, text);
-		cost.textColor = spend > pGold ? Ui.RED : Ui.TEXT;
+		cost.textColor = spend > pGold ? Ui.RED : Ui.DIM;
 		if (awaitConfirm)
 			openBtn.setText(Strings.f("confirm_gold", Ui.number(confirmSpend)));
 		else
@@ -469,34 +708,61 @@ class Panel {
 		plusBtn.setEnabled(pMax > 1 && value < pMax);
 	}
 
+	/** The recess the cost is written in: it sets the line apart from the note under it. */
+	function drawCostPlate():Void {
+		var g = costBg.graphics;
+		g.clear();
+		Ui.recess(g, (W - 420) / 2, COST_Y, 420, 30, 8, Ui.BRONZE);
+	}
+
 	/** Why there is nothing to open: no keys of this chest, or the gold that would buy them. */
 	function emptyReason():String {
+		if (!pNeedsKey)
+			return Strings.t("no_chests");
 		if (pKeys > 0 || pPrice <= 0)
 			return Strings.t("no_currency");
-		if (!pPayGold)
-			return Strings.t("no_keys_gold_off");
+
 		return Strings.t("no_keys_gold_short");
 	}
 
+	// --- the run ---
+
 	function renderBusy():Void {
 		Ui.set(title, bAbandon ? Strings.t("abandon_busy_title") : Strings.t("busy_title"));
-		var current = bOpened + 1;
-		var chest = bAbandon ? Strings.f("abandon_busy_chest", Std.string(current > bTotal ? bTotal : current), Std.string(bTotal)) : Strings.f("busy_chest",
-			Std.string(current > bTotal ? bTotal : current), Std.string(bTotal));
-		Ui.set(busyLabel, chest);
+		Ui.set(busyTitle, bAbandon ? Strings.t("abandon_busy_doing") : Strings.t("busy_doing"));
 		Ui.set(busyCount, bOpened + " / " + bTotal);
 		Ui.set(busyInfo, bAbandon ? Strings.t("abandon_busy_info") : Strings.f("busy_info", Std.string(bKeys), Ui.number(bGold)));
 		drawBar(bOpened, bTotal);
 	}
 
+	function drawBar(done:Int, total:Int):Void {
+		var g = bar.graphics;
+		g.clear();
+		Ui.recess(g, 0, 0, 400, 24, 12, Ui.GOLD_DARK);
+		var ratio = total <= 0 ? 0 : done / total;
+		if (ratio > 1)
+			ratio = 1;
+		var filled = 400 * ratio;
+		if (filled > 8) {
+			g.beginFill(Ui.GOLD_DARK, 1);
+			g.drawRoundRect(3, 3, filled - 6, 18, 9, 9);
+			g.endFill();
+			g.beginFill(Ui.GOLD, 0.8);
+			g.drawRoundRect(4, 4, filled - 8, 7, 4, 4);
+			g.endFill();
+		}
+	}
+
+	// --- the loot ---
+
 	function renderLoot():Void {
 		if (lAbandon) {
 			Ui.set(title, Strings.t("abandoned_title"));
 			if (lMessage == null)
-				Ui.set(lootInfo, Strings.f("abandoned", Std.string(lOpened)));
+				Ui.set(lootInfo, lOpened == 1 ? Strings.t("abandoned_one") : Strings.f("abandoned", Std.string(lOpened)));
 			else
 				Ui.set(lootInfo, Strings.f("abandoned_stopped", Strings.t(lMessage), Std.string(lOpened)));
-			lootInfo.textColor = lOk ? Ui.TEXT : Ui.RED;
+			lootInfo.textColor = lOk ? Ui.GREEN : Ui.RED;
 			pages = 1;
 			page = 0;
 			refreshPage();
@@ -504,42 +770,69 @@ class Panel {
 		}
 		Ui.set(title, Strings.t("loot_title"));
 		if (lMessage == null)
-			Ui.set(lootInfo, Strings.f("loot_opened", Std.string(lOpened)));
+			Ui.set(lootInfo, lOpened == 1 ? Strings.t("loot_opened_one") : Strings.f("loot_opened", Std.string(lOpened)));
 		else
 			Ui.set(lootInfo, Strings.f("loot_stopped", Strings.t(lMessage), Std.string(lOpened)));
-		lootInfo.textColor = lOk ? Ui.TEXT : Ui.RED;
+		lootInfo.textColor = lOk ? Ui.GREEN : Ui.RED;
 		pages = Math.ceil(loot.length / (COLS * ROWS));
 		if (pages < 1)
 			pages = 1;
 		refreshPage();
 	}
 
+	// --- the frame ---
+
 	function drawWindow():Void {
 		var g = window.graphics;
-		g.beginFill(0x000000, 0.4);
-		g.drawRoundRect(6, 8, W, H, 20, 20);
+		g.beginFill(0x000000, 0.5);
+		g.drawRoundRect(4, 7, W, H, 20, 20);
 		g.endFill();
-		g.beginFill(Ui.PANEL, 0.97);
-		g.drawRoundRect(0, 0, W, H, 16, 16);
+		g.beginFill(Ui.PANEL, 0.99);
+		g.drawRoundRect(0, 0, W, H, 18, 18);
 		g.endFill();
 		g.lineStyle(3, Ui.GOLD, 1);
-		g.drawRoundRect(1.5, 1.5, W - 3, H - 3, 15, 15);
-		g.lineStyle(1, Ui.GOLD_DARK, 0.9);
-		g.drawRoundRect(8, 8, W - 16, H - 16, 10, 10);
-		g.lineStyle(1, Ui.GOLD_DARK, 0.7);
-		g.moveTo(20, 54);
-		g.lineTo(W - 20, 54);
-
-		title = Ui.text(22, Ui.GOLD, W, TextFormatAlign.CENTER);
-		title.y = 14;
+		g.drawRoundRect(1.5, 1.5, W - 3, H - 3, 17, 17);
+		g.lineStyle(1, Ui.GOLD_DARK, 0.85);
+		g.drawRoundRect(8, 8, W - 16, H - 16, 12, 12);
+		// Corner studs, as the game's plaques carry.
+		var i = 0;
+		while (i < 2) {
+			var x = i == 0 ? 16 : W - 16;
+			var j = 0;
+			while (j < 2) {
+				var y = j == 0 ? 16 : H - 16;
+				Ui.diamond(g, x, y, 3.5, Ui.GOLD_DARK);
+				j++;
+			}
+			i++;
+		}
+		title = Ui.text(18, Ui.GOLD, 360, TextFormatAlign.CENTER);
+		title.y = 17;
+		title.height = 34;
+		titleBanner = new Shape();
+		window.addChild(titleBanner);
 		window.addChild(title);
+		drawTitleBanner();
 	}
 
-	/** The EN/ES button, so both languages are always a click away. */
-	function drawLanguage():Void {
+	/** The banner the title sits on: a plate narrower than the header, so it reads as a sign. */
+	function drawTitleBanner():Void {
+		var g = titleBanner.graphics;
+		g.clear();
+		var w = 360.0;
+		var x = (W - w) / 2;
+		Ui.slab(g, x, 12, w, 38, 11, Ui.RECESS, Ui.GOLD, 1, true);
+		Ui.diamond(g, x + 18, 31, 4, Ui.GOLD);
+		Ui.diamond(g, x + w - 18, 31, 4, Ui.GOLD);
+		title.x = (W - 360) / 2;
+		title.width = 360;
+	}
+
+	/** The EN/ES chip and the close cross: the header's two ends. */
+	function drawHeader():Void {
 		var button = new Sprite();
-		button.x = 18;
-		button.y = 12;
+		button.x = 16;
+		button.y = 14;
 		button.buttonMode = true;
 		window.addChild(button);
 
@@ -547,14 +840,15 @@ class Panel {
 		button.addChild(langBg);
 		paintLang(false);
 
-		langLabel = Ui.text(13, Ui.GOLD, 46, TextFormatAlign.CENTER);
-		langLabel.y = 5;
+		langLabel = Ui.text(12, Ui.GOLD, 52, TextFormatAlign.CENTER);
+		langLabel.y = 6;
+		langLabel.height = 20;
 		button.addChild(langLabel);
 		Ui.set(langLabel, Strings.lang == "es" ? "ES" : "EN");
 
 		var hit = new Sprite();
 		hit.graphics.beginFill(0x000000, 0.01);
-		hit.graphics.drawRect(0, 0, 46, 28);
+		hit.graphics.drawRect(0, 0, 52, 28);
 		hit.graphics.endFill();
 		button.addChild(hit);
 
@@ -565,15 +859,45 @@ class Panel {
 		});
 		hit.addEventListener(MouseEvent.ROLL_OVER, function(event:MouseEvent) paintLang(true));
 		hit.addEventListener(MouseEvent.ROLL_OUT, function(event:MouseEvent) paintLang(false));
+
+		// The close cross, where a window's is on every screen.
+		var close = new Sprite();
+		close.x = W - 16 - 40;
+		close.y = 14;
+		close.buttonMode = true;
+		window.addChild(close);
+		closeBg = new Shape();
+		close.addChild(closeBg);
+		paintClose(false);
+		var cross = Ui.text(13, Ui.RED, 40, TextFormatAlign.CENTER);
+		cross.y = 7;
+		cross.height = 20;
+		Ui.set(cross, "X");
+		close.addChild(cross);
+		var closeHit = new Sprite();
+		closeHit.graphics.beginFill(0x000000, 0.01);
+		closeHit.graphics.drawRect(0, 0, 40, 28);
+		closeHit.graphics.endFill();
+		close.addChild(closeHit);
+		closeHit.addEventListener(MouseEvent.MOUSE_DOWN, swallow);
+		closeHit.addEventListener(MouseEvent.CLICK, function(event:MouseEvent) {
+			event.stopImmediatePropagation();
+			requestClose();
+		});
+		closeHit.addEventListener(MouseEvent.ROLL_OVER, function(event:MouseEvent) paintClose(true));
+		closeHit.addEventListener(MouseEvent.ROLL_OUT, function(event:MouseEvent) paintClose(false));
 	}
 
 	function paintLang(over:Bool):Void {
 		var g = langBg.graphics;
 		g.clear();
-		g.lineStyle(2, over ? Ui.GOLD : Ui.GOLD_DARK, 1);
-		g.beginFill(over ? 0x4A2E12 : 0x2A1708, 1);
-		g.drawRoundRect(0, 0, 46, 28, 6, 6);
-		g.endFill();
+		Ui.slab(g, 0, 0, 52, 28, 7, over ? Ui.PARCHMENT : Ui.RECESS, over ? Ui.GOLD : Ui.GOLD_DARK, 1, true);
+	}
+
+	function paintClose(over:Bool):Void {
+		var g = closeBg.graphics;
+		g.clear();
+		Ui.slab(g, 0, 0, 40, 28, 7, over ? Ui.DANGER : Ui.RECESS, over ? Ui.RED : Ui.GOLD_DARK, 1, true);
 	}
 
 	function toggleLanguage():Void {
@@ -595,158 +919,178 @@ class Panel {
 	}
 
 	function buildPick():Void {
-		chestName = Ui.text(18, Ui.TEXT, W - 80, TextFormatAlign.CENTER, true);
-		chestName.x = 40;
-		chestName.y = 58;
-		chestName.height = 44;
+		chestName = Ui.text(17, Ui.TEXT, W - 120, TextFormatAlign.CENTER, true);
+		chestName.x = 60;
+		chestName.y = NAME_Y;
+		chestName.height = 28;
 		pick.addChild(chestName);
 
-		info = Ui.text(14, Ui.DIM, W - 80, TextFormatAlign.CENTER);
-		info.x = 40;
-		info.y = 110;
-		pick.addChild(info);
+		chips = new Shape();
+		pick.addChild(chips);
 
-		caption = Ui.text(13, Ui.GOLD, W - 80, TextFormatAlign.CENTER);
-		caption.x = 40;
-		caption.y = 140;
-		pick.addChild(caption);
+		chip1Title = Ui.text(9, Ui.FAINT, 200, TextFormatAlign.LEFT);
+		chip1Value = Ui.text(16, Ui.TEXT, 200, TextFormatAlign.LEFT);
+		chip2Title = Ui.text(9, Ui.FAINT, 200, TextFormatAlign.LEFT);
+		chip2Value = Ui.text(16, Ui.TEXT, 200, TextFormatAlign.LEFT);
+		chip3Title = Ui.text(9, Ui.FAINT, 200, TextFormatAlign.LEFT);
+		chip3Value = Ui.text(16, Ui.GOLD, 200, TextFormatAlign.LEFT);
+		chip1Title.height = 12;
+		chip1Value.height = 18;
+		chip2Title.height = 12;
+		chip2Value.height = 18;
+		chip3Title.height = 12;
+		chip3Value.height = 18;
+		pick.addChild(chip1Title);
+		pick.addChild(chip1Value);
+		pick.addChild(chip2Title);
+		pick.addChild(chip2Value);
+		pick.addChild(chip3Title);
+		pick.addChild(chip3Value);
 
-		slider = new Slider(70, 170, 500);
+		amount = Ui.text(36, Ui.GOLD_LIGHT, W, TextFormatAlign.CENTER);
+		amount.y = AMOUNT_Y;
+		amount.height = AMOUNT_H;
+		pick.addChild(amount);
+
+		amountCaption = Ui.text(10, Ui.DIM, W, TextFormatAlign.CENTER);
+		amountCaption.y = CAP_Y;
+		amountCaption.height = 14;
+		pick.addChild(amountCaption);
+
+		slider = new Slider(RAIL_X, SLIDER_Y, RAIL_W);
 		slider.onChange = function() {
 			awaitConfirm = false;
 			renderCost();
 		};
 		pick.addChild(slider.root);
 
-		minusBtn = new Btn("-", 32, 32, false, function() stepValue(-1));
-		minusBtn.root.x = 32;
-		minusBtn.root.y = 158;
+		minusBtn = new Btn("-", 40, 34, false, function() stepValue(-1));
+		minusBtn.root.x = RAIL_X - 56;
+		minusBtn.root.y = STEPS_Y;
 		pick.addChild(minusBtn.root);
 
-		plusBtn = new Btn("+", 32, 32, false, function() stepValue(1));
-		plusBtn.root.x = 576;
-		plusBtn.root.y = 158;
+		plusBtn = new Btn("+", 40, 34, false, function() stepValue(1));
+		plusBtn.root.x = RAIL_X + RAIL_W + 16;
+		plusBtn.root.y = STEPS_Y;
 		pick.addChild(plusBtn.root);
 
-		minLabel = Ui.text(12, Ui.DIM, 60, TextFormatAlign.LEFT);
-		minLabel.x = 72;
-		minLabel.y = 194;
+		minLabel = Ui.text(10, Ui.FAINT, 60, TextFormatAlign.LEFT);
+		minLabel.x = RAIL_X;
+		minLabel.y = LABEL_Y;
+		minLabel.height = 12;
 		Ui.set(minLabel, "1");
 		pick.addChild(minLabel);
 
-		maxLabel = Ui.text(12, Ui.DIM, 60, TextFormatAlign.RIGHT);
-		maxLabel.x = W - 72 - 60;
-		maxLabel.y = 194;
+		maxLabel = Ui.text(10, Ui.FAINT, 60, TextFormatAlign.RIGHT);
+		maxLabel.x = RAIL_X + RAIL_W - 60;
+		maxLabel.y = LABEL_Y;
+		maxLabel.height = 12;
 		pick.addChild(maxLabel);
 
-		cost = Ui.text(14, Ui.TEXT, W - 80, TextFormatAlign.CENTER);
-		cost.x = 40;
-		cost.y = 214;
+		costBg = new Shape();
+		pick.addChild(costBg);
+
+		cost = Ui.text(13, Ui.DIM, 400, TextFormatAlign.CENTER);
+		cost.x = (W - 400) / 2;
+		cost.y = COST_Y + 6;
+		cost.height = 18;
 		pick.addChild(cost);
 
-		goldBtn = new Btn(Strings.t("pay_yes"), 360, 38, false, toggleGold);
-		goldBtn.root.x = (W - 360) / 2;
-		goldBtn.root.y = 246;
-		pick.addChild(goldBtn.root);
-
-		note = Ui.text(12, Ui.DIM, W - 80, TextFormatAlign.CENTER, true);
-		note.x = 40;
-		note.y = 306;
+		note = Ui.text(11, Ui.FAINT, W - 120, TextFormatAlign.CENTER, true);
+		note.x = 60;
+		note.y = NOTE_Y;
 		note.height = 28;
 		Ui.set(note, Strings.t("note"));
 		pick.addChild(note);
 
-		gameBtn = new Btn(Strings.t("game_window"), 240, 34, false, requestGame);
-		gameBtn.root.x = (W - 240) / 2;
-		gameBtn.root.y = 340;
+
+		gameBtn = new Btn(Strings.t("game_window"), 240, 38, false, requestGame);
+		gameBtn.root.y = CONTROLS_Y;
+		placeGameLabel(240);
 		pick.addChild(gameBtn.root);
 
-		cancelBtn = new Btn(Strings.t("cancel"), 190, 48, false, requestClose);
-		cancelBtn.root.x = 55;
-		cancelBtn.root.y = 396;
+		cancelBtn = new Btn(Strings.t("cancel"), 190, 46, false, requestClose);
+		cancelBtn.root.x = 60;
+		cancelBtn.root.y = FOOT_Y;
 		pick.addChild(cancelBtn.root);
 
-		openBtn = new Btn(Strings.t("open"), 230, 48, true, confirm);
-		openBtn.root.x = 385;
-		openBtn.root.y = 396;
+		openBtn = new Btn(Strings.t("open"), 260, 46, true, confirm);
+		openBtn.root.x = W - 60 - 260;
+		openBtn.root.y = FOOT_Y;
 		pick.addChild(openBtn.root);
 	}
 
-	function buildBusy():Void {
-		busyLabel = Ui.text(18, Ui.GOLD, W - 60, TextFormatAlign.CENTER);
-		busyLabel.x = 30;
-		busyLabel.y = 100;
-		busy.addChild(busyLabel);
+	/** The game window button may sit at either end of its row: its label follows its width. */
+	function placeGameLabel(width:Float):Void {
+		gameBtn.label.width = width;
+		gameBtn.setText(gameBtn.label.text);
+	}
 
-		busyCount = Ui.text(46, Ui.TEXT, W - 60, TextFormatAlign.CENTER);
-		busyCount.x = 30;
-		busyCount.y = 140;
+	function buildBusy():Void {
+		busyTitle = Ui.text(14, Ui.DIM, W - 120, TextFormatAlign.CENTER);
+		busyTitle.x = 60;
+		busyTitle.y = 84;
+		busyTitle.height = 20;
+		busy.addChild(busyTitle);
+
+		busyCount = Ui.text(44, Ui.GOLD_LIGHT, W - 120, TextFormatAlign.CENTER);
+		busyCount.x = 60;
+		busyCount.y = 116;
+		busyCount.height = 52;
 		busy.addChild(busyCount);
 
-		bar = new Sprite();
-		bar.x = (W - 360) / 2;
-		bar.y = 250;
+		bar = new Shape();
+		bar.x = (W - 400) / 2;
+		bar.y = 196;
 		busy.addChild(bar);
 
-		busyInfo = Ui.text(14, Ui.DIM, W - 60, TextFormatAlign.CENTER);
-		busyInfo.x = 30;
-		busyInfo.y = 286;
+		busyInfo = Ui.text(13, Ui.FAINT, W - 120, TextFormatAlign.CENTER);
+		busyInfo.x = 60;
+		busyInfo.y = 232;
+		busyInfo.height = 20;
 		busy.addChild(busyInfo);
 
-		stopBtn = new Btn(Strings.t("stop"), 200, 46, false, requestStop);
-		stopBtn.root.x = W / 2 - 100;
-		stopBtn.root.y = 380;
+		stopBtn = new Btn(Strings.t("stop"), 200, 44, false, requestStop);
+		stopBtn.root.x = (W - 200) / 2;
+		stopBtn.root.y = 396;
 		busy.addChild(stopBtn.root);
 	}
 
 	function buildLoot():Void {
-		lootInfo = Ui.text(14, Ui.TEXT, 420, TextFormatAlign.LEFT);
-		lootInfo.x = 40;
-		lootInfo.y = 64;
+		lootInfo = Ui.text(14, Ui.TEXT, 400, TextFormatAlign.LEFT);
+		lootInfo.x = 30;
+		lootInfo.y = 68;
+		lootInfo.height = 20;
 		lootView.addChild(lootInfo);
 
-		pageLabel = Ui.text(13, Ui.GOLD, 160, TextFormatAlign.RIGHT);
-		pageLabel.x = W - 40 - 160;
-		pageLabel.y = 64;
+		pageDots = new Shape();
+		lootView.addChild(pageDots);
+
+		pageLabel = Ui.text(11, Ui.GOLD, 110, TextFormatAlign.RIGHT);
+		pageLabel.x = W - 30 - 110;
+		pageLabel.y = 70;
+		pageLabel.height = 14;
 		lootView.addChild(pageLabel);
 
 		grid = new Sprite();
 		grid.x = (W - (COLS * CELL_W + (COLS - 1) * GAP)) / 2;
-		grid.y = 90;
+		grid.y = 92;
 		lootView.addChild(grid);
 
-		prev = new Btn("<", 52, 42, false, previousPage);
-		prev.root.x = 30;
-		prev.root.y = 210;
+		prev = new Btn("<", 48, 48, false, previousPage);
+		prev.root.x = 10;
+		prev.root.y = 250;
 		lootView.addChild(prev.root);
 
-		next = new Btn(">", 52, 42, false, nextPage);
-		next.root.x = W - 30 - 52;
-		next.root.y = 210;
+		next = new Btn(">", 48, 48, false, nextPage);
+		next.root.x = W - 10 - 48;
+		next.root.y = 250;
 		lootView.addChild(next.root);
 
-		okBtn = new Btn(Strings.t("ok"), 200, 46, true, requestClose);
-		okBtn.root.x = W / 2 - 100;
-		okBtn.root.y = 398;
+		okBtn = new Btn(Strings.t("ok"), 220, 44, true, requestClose);
+		okBtn.root.x = (W - 220) / 2;
+		okBtn.root.y = 424;
 		lootView.addChild(okBtn.root);
-	}
-
-	function drawBar(done:Int, total:Int):Void {
-		var g = bar.graphics;
-		g.clear();
-		g.lineStyle(2, Ui.GOLD_DARK, 1);
-		g.beginFill(0x150C06, 0.95);
-		g.drawRoundRect(0, 0, 360, 20, 10, 10);
-		g.endFill();
-		var ratio = total <= 0 ? 0 : done / total;
-		if (ratio > 1)
-			ratio = 1;
-		var filled = 360 * ratio;
-		if (filled > 4) {
-			g.beginFill(Ui.GOLD, 1);
-			g.drawRoundRect(3, 3, filled - 6, 14, 7, 7);
-			g.endFill();
-		}
 	}
 
 	function refreshPage():Void {
@@ -766,127 +1110,215 @@ class Panel {
 			cells.push(cell);
 			i++;
 		}
-		Ui.set(pageLabel, pages > 1 ? Strings.f("page", Std.string(page + 1), Std.string(pages)) : "");
+		Ui.set(pageLabel, pages > 8 ? Strings.f("page", Std.string(page + 1), Std.string(pages)) : "");
+		drawDots();
 		prev.setEnabled(page > 0);
 		next.setEnabled(page < pages - 1);
 	}
 
-	/** One cell: the item's icon over its rarity colour, its count, and its name under it. */
+	/** A dot per page when they are few, so the number of pages reads without counting. */
+	function drawDots():Void {
+		var g = pageDots.graphics;
+		g.clear();
+		if (pages <= 1 || pages > 8)
+			return;
+		var dot = 7.0;
+		var gap = 13.0;
+		var x = W - 30 - pages * gap + gap / 2;
+		var y = 78.0;
+		var i = 0;
+		while (i < pages) {
+			g.lineStyle(1, Ui.GOLD_DARK, 0.9);
+			g.beginFill(i == page ? Ui.GOLD : Ui.RECESS, 1);
+			g.drawCircle(x + i * gap, y, dot / 2);
+			g.endFill();
+			i++;
+		}
+	}
+
+	/** One cell: the item's icon over its slot, its count in a badge, and its name under it. */
 	function cellFor(item:Loot):Sprite {
 		var cell = new Sprite();
 		cell.mouseChildren = false;
-		var g = cell.graphics;
-		g.lineStyle(2, Ui.GOLD_DARK, 0.6);
-		g.beginFill(0x2A1A0C, 0.5);
-		g.drawRoundRect(0, 0, CELL_W, SLOT, 8, 8);
-		g.endFill();
+
+		var frame = new Shape();
+		cell.addChild(frame);
 
 		var holder = new Sprite();
 		holder.x = CELL_W / 2;
-		holder.y = SLOT / 2;
+		holder.y = SLOT / 2 + 4;
 		cell.addChild(holder);
 		Icon.load(item.backgroundSwf, item.backgroundIcon, SLOT - 2, holder, true);
-		Icon.load(item.swf, item.icon, SLOT - 14, holder);
+		Icon.load(item.swf, item.icon, SLOT - 12, holder);
 
 		if (item.count > 1) {
-			var count = Ui.text(12, Ui.GOLD, 44, TextFormatAlign.RIGHT);
-			count.x = CELL_W - 46;
-			count.y = SLOT - 20;
+			var badge = new Shape();
+			cell.addChild(badge);
+			var bg = badge.graphics;
+			Ui.slab(bg, CELL_W - 50, SLOT - 12, 42, 19, 6, Ui.INK, Ui.GOLD_DARK, 0.95, true);
+			var count = Ui.text(11, Ui.GOLD, 40, TextFormatAlign.CENTER);
+			count.x = CELL_W - 49;
+			count.y = SLOT - 10;
+			count.height = 16;
 			Ui.set(count, "x" + item.count);
 			cell.addChild(count);
 		}
 
-		var label = Ui.text(10, Ui.readable(item.color), CELL_W - 2, TextFormatAlign.CENTER, true);
-		label.x = 1;
-		label.y = SLOT + 2;
-		label.height = CELL_H - SLOT - 4;
+		var label = Ui.text(9, Ui.readable(item.color), CELL_W - 6, TextFormatAlign.CENTER, true);
+		label.x = 3;
+		label.y = SLOT + 8;
+		label.height = CELL_H - SLOT - 6;
 		Ui.set(label, item.name == null ? "" : item.name.toUpperCase());
 		cell.addChild(label);
 
-		cell.addEventListener(MouseEvent.MOUSE_OVER, function(event:MouseEvent) showTip(item, cell));
-		cell.addEventListener(MouseEvent.MOUSE_OUT, function(event:MouseEvent) hideTip());
+		paintCell(frame, false, item.color);
+		cell.addEventListener(MouseEvent.ROLL_OVER, function(event:MouseEvent) {
+			paintCell(frame, true, item.color);
+			showTip(item, cell);
+		});
+		cell.addEventListener(MouseEvent.ROLL_OUT, function(event:MouseEvent) {
+			paintCell(frame, false, item.color);
+			hideTip();
+		});
 		return cell;
 	}
 
-	/** The card that tells what an item is: its level, its type, its power and its modifiers. */
+	/** The slot the icon sits in: a recess that takes the item's own colour on hover. */
+	function paintCell(frame:Shape, over:Bool, color:Int):Void {
+		var g = frame.graphics;
+		g.clear();
+		Ui.recess(g, 0, 0, CELL_W, SLOT + 4, 8, over ? Ui.readable(color) : Ui.GOLD_DARK, over ? 0x2E1C0C : 0x221407);
+	}
+
+	/**
+	 * The card shown over a loot cell. A weapon gets the game's own reading of one: its name in its
+	 * rarity colour, the icons of its abilities, its power in a red banner and the level it asks for.
+	 * Anything else only says what it is, since there is nothing more to tell about a potion.
+	 */
 	function showTip(item:Loot, cell:Sprite):Void {
 		if (item == null || !lootView.visible)
 			return;
 		hideTip();
 
-		var lines:Array<Dynamic> = [];
-		if (item.kind == "kind_weapon") {
-			lines.push({ text: Strings.f("level", Std.string(item.level)), color: 0xFFFFFF, size: 11 });
-			if (item.typeName != "")
-				lines.push({ text: item.typeName, color: Ui.GOLD, size: 11 });
-			lines.push({ text: Strings.f("power", Std.string(item.power)), color: Ui.GOLD, size: 14 });
-			lines.push({ text: Strings.t("modifiers"), color: Ui.GOLD, size: 10 });
-			if (item.modNames.length == 0)
-				lines.push({ text: Strings.t("none"), color: Ui.DIM, size: 10 });
-			else
-				for (mod in item.modNames)
-					lines.push({ text: mod, color: 0xFFFFFF, size: 10 });
-			if (item.legendary)
-				lines.push({ text: Strings.t("legendary"), color: 0xFFB43C, size: 10 });
-		} else {
-			lines.push({ text: Strings.t(item.kind), color: Ui.DIM, size: 10 });
-		}
+		var weapon = item.kind == "kind_weapon";
+		var icons = weapon ? item.modIcons : [];
+		var iconCount = icons.length > 4 ? 4 : icons.length;
+		var iconSize = 42.0;
+		var iconGap = 8.0;
+		var pad = 12.0;
+		var width = TIP_W;
+		var inner = width - pad * 2;
 
-		var heights:Array<Float> = [];
-		var total = 10.0;
-		var titleHeight = 30.0;
-		total += titleHeight + 4;
-		for (line in lines) {
-			var size:Int = line.size;
-			var height = size * 1.7;
-			heights.push(height);
-			total += height;
-		}
-		total += 10;
+		var head = Ui.text(12, Ui.readable(item.color), inner, TextFormatAlign.CENTER, true);
+		head.x = pad;
+		Ui.set(head, item.name == null ? "" : item.name.toUpperCase());
+		var titleH = head.textHeight > 2 ? head.textHeight + 4 : 20;
+		if (titleH < 20)
+			titleH = 20;
+
+		var iconsH = iconCount > 0 ? iconSize + 10 : 0;
+		var powerH = weapon ? 30.0 : 0;
+		var levelH = weapon ? 18.0 : 0;
+		var kindH = weapon ? 0.0 : 16.0;
+		var total = pad + titleH + iconsH + powerH + levelH + kindH + pad - 4;
 
 		tip = new Sprite();
-		var g = tip.graphics;
-		g.beginFill(0x000000, 0.35);
-		g.drawRoundRect(3, 4, TIP_W, total, 8, 8);
+		var frame = new Shape();
+		tip.addChild(frame);
+		var g = frame.graphics;
+		g.beginFill(0x000000, 0.45);
+		g.drawRoundRect(3, 4, width, total, 12, 12);
 		g.endFill();
-		g.beginFill(0x1B0F06, 0.98);
-		g.drawRoundRect(0, 0, TIP_W, total, 8, 8);
+		g.beginFill(0x1A0F06, 0.99);
+		g.drawRoundRect(0, 0, width, total, 12, 12);
 		g.endFill();
 		g.lineStyle(2, Ui.GOLD, 1);
-		g.drawRoundRect(0, 0, TIP_W, total, 8, 8);
+		g.drawRoundRect(0, 0, width, total, 12, 12);
 		window.addChild(tip);
 
-		var head = Ui.text(13, Ui.readable(item.color), TIP_W - 16, TextFormatAlign.LEFT, true);
-		head.x = 8;
-		head.y = 8;
-		head.height = titleHeight;
-		Ui.set(head, item.name == null ? "" : item.name.toUpperCase());
+		head.y = pad;
+		head.height = titleH;
 		tip.addChild(head);
 
-		var y = 8 + titleHeight + 4;
-		var i = 0;
-		while (i < lines.length) {
-			var spec = lines[i];
-			var size:Int = spec.size;
-			var label = Ui.text(size, spec.color, TIP_W - 16, TextFormatAlign.LEFT);
-			label.x = 8;
-			label.y = y;
-			label.height = heights[i];
-			Ui.set(label, spec.text);
+		var y = pad + titleH;
+		if (iconCount > 0) {
+			// The abilities, one square each, as the game's tooltip lays them out.
+			var rowW = iconCount * iconSize + (iconCount - 1) * iconGap;
+			var x0 = (width - rowW) / 2;
+			var i = 0;
+			while (i < iconCount) {
+				var slot = new Shape();
+				Ui.recess(slot.graphics, x0 + i * (iconSize + iconGap), y, iconSize, iconSize, 8, Ui.GOLD_DARK, 0x2A1A0E);
+				tip.addChild(slot);
+				var holder = new Sprite();
+				holder.x = x0 + i * (iconSize + iconGap) + iconSize / 2;
+				holder.y = y + iconSize / 2;
+				tip.addChild(holder);
+				Icon.load(item.modSwf, icons[i], iconSize - 10, holder);
+				i++;
+			}
+			y += iconSize + 10;
+		}
+
+		if (weapon) {
+			// The power, in the game's red banner.
+			var bw = width - pad * 2;
+			var banner = new Shape();
+			var bg = banner.graphics;
+			bg.beginFill(0x000000, 0.4);
+			bg.drawRoundRect(pad + 2, y + 3, bw, powerH, 8, 8);
+			bg.endFill();
+			bg.beginFill(0xA8241A, 1);
+			bg.drawRoundRect(pad, y, bw, powerH, 8, 8);
+			bg.endFill();
+			bg.beginFill(0xFFFFFF, 0.12);
+			bg.drawRoundRect(pad + 2, y + 1.5, bw - 4, 1.5, 1, 1);
+			bg.endFill();
+			bg.lineStyle(2, Ui.GOLD, 1);
+			bg.drawRoundRect(pad, y, bw, powerH, 8, 8);
+			tip.addChild(banner);
+
+			var label = Ui.text(11, Ui.GOLD_LIGHT, 90, TextFormatAlign.LEFT);
+			label.x = pad + 12;
+			label.y = y + 7;
+			label.height = 16;
+			Ui.set(label, Strings.t("power_label"));
 			tip.addChild(label);
-			y += heights[i];
-			i++;
+
+			var value = Ui.text(18, Ui.TEXT, 120, TextFormatAlign.RIGHT);
+			value.x = pad + bw - 12 - 120;
+			value.y = y + 3;
+			value.height = 24;
+			Ui.set(value, Std.string(item.power));
+			tip.addChild(value);
+			y += powerH;
+
+			var level = Ui.text(11, Ui.DIM, width - pad * 2, TextFormatAlign.CENTER);
+			level.x = pad;
+			level.y = y + 3;
+			level.height = 15;
+			Ui.set(level, Strings.f("level", Std.string(item.level)));
+			tip.addChild(level);
+		} else {
+			var kind = Ui.text(10, Ui.FAINT, width - pad * 2, TextFormatAlign.CENTER);
+			kind.x = pad;
+			kind.y = y + 2;
+			kind.height = 14;
+			Ui.set(kind, Strings.t(item.kind));
+			tip.addChild(kind);
 		}
 
 		var cellX = grid.x + cell.x + CELL_W / 2;
-		var x = cellX - TIP_W / 2;
+		var x = cellX - width / 2;
 		if (x < 8)
 			x = 8;
-		if (x > W - TIP_W - 8)
-			x = W - TIP_W - 8;
-		var above = grid.y + cell.y - total - 8;
-		if (above < 60)
-			above = grid.y + cell.y + CELL_H + 8;
+		if (x > W - width - 8)
+			x = W - width - 8;
+		var above = grid.y + cell.y - total - 6;
+		if (above < 56)
+			above = grid.y + cell.y + CELL_H + 6;
+		if (above + total > H - 8)
+			above = H - 8 - total;
 		tip.x = x;
 		tip.y = above;
 		tip.mouseChildren = false;
@@ -926,11 +1358,7 @@ class Panel {
 		slider.setValue(slider.value + delta);
 	}
 
-	function toggleGold():Void {
-		awaitConfirm = false;
-		if (onGold != null)
-			onGold(!pPayGold);
-	}
+
 
 	function requestClose():Void {
 		awaitConfirm = false;
@@ -952,3 +1380,9 @@ class Panel {
 		event.stopImmediatePropagation();
 	}
 }
+
+
+
+
+
+

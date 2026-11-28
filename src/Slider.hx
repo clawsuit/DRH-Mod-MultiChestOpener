@@ -5,11 +5,14 @@ import openfl.display.Sprite;
 import openfl.events.MouseEvent;
 import openfl.geom.Point;
 
-/** A slider from 0 to `max`: dragging the knob or clicking the bar picks a value. */
+/**
+ * A slider from 1 to `max`: dragging the knob or clicking the bar picks a value. The travelled part
+ * of the rail is filled in gold, so the amount picked reads at a glance.
+ */
 class Slider {
-	static inline final HEIGHT = 12.0;
+	static inline final HEIGHT = 14.0;
 
-	static inline final KNOB = 22.0;
+	static inline final KNOB = 26.0;
 
 	public var root(default, null):Sprite;
 
@@ -22,6 +25,8 @@ class Slider {
 	var width:Float;
 
 	var rail:Shape;
+
+	var fill:Shape;
 
 	var knob:Shape;
 
@@ -38,15 +43,18 @@ class Slider {
 		rail = new Shape();
 		root.addChild(rail);
 
-		hit = new Sprite();
-		hit.graphics.beginFill(0x000000, 0.01);
-		hit.graphics.drawRect(-6, -12, width + 12, HEIGHT + 24);
-		hit.graphics.endFill();
-		root.addChild(hit);
-		hit.addEventListener(MouseEvent.MOUSE_DOWN, begin);
+		fill = new Shape();
+		root.addChild(fill);
 
 		knob = new Shape();
 		root.addChild(knob);
+
+		hit = new Sprite();
+		hit.graphics.beginFill(0x000000, 0.01);
+		hit.graphics.drawRect(-14, -14, width + 28, HEIGHT + 28);
+		hit.graphics.endFill();
+		root.addChild(hit);
+		hit.addEventListener(MouseEvent.MOUSE_DOWN, begin);
 
 		draw();
 	}
@@ -135,23 +143,42 @@ class Slider {
 	}
 
 	function draw():Void {
+		var off = max < 1;
+
+		// The rail: a groove cut into the plate.
 		var g = rail.graphics;
 		g.clear();
-		g.lineStyle(2, Ui.GOLD_DARK, 1);
-		g.beginFill(0x150C06, 0.96);
-		g.drawRoundRect(0, 0, width, HEIGHT, HEIGHT / 2, HEIGHT / 2);
-		g.endFill();
+		Ui.recess(g, -HEIGHT / 2, 0, width + HEIGHT, HEIGHT, HEIGHT / 2, off ? Ui.BRONZE : Ui.GOLD_DARK);
 
-		var ratio = max <= 1 ? 0 : (value - 1) / (max - 1);
+		var ratio = off ? 0 : (value - 1) / (max - 1 > 0 ? max - 1 : 1);
 		if (max < 1)
 			ratio = 0;
 		var knobX = width * ratio;
 
+		// The travelled part, in gold, with the same light band as every other plate.
+		var f = fill.graphics;
+		f.clear();
+		if (!off && knobX > 1) {
+			var w = knobX;
+			f.beginFill(Ui.GOLD_DARK, 1);
+			f.drawRoundRect(-HEIGHT / 2 + 2, 2, w, HEIGHT - 4, (HEIGHT - 4) / 2, (HEIGHT - 4) / 2);
+			f.endFill();
+			f.beginFill(Ui.GOLD, 0.55);
+			f.drawRoundRect(-HEIGHT / 2 + 3, 3, w, (HEIGHT - 4) * 0.45, (HEIGHT - 4) / 2, (HEIGHT - 4) / 2);
+			f.endFill();
+		}
+
+		// The knob: a gold disc in a dark ring, with a small hole in its middle.
 		var k = knob.graphics;
 		k.clear();
-		k.lineStyle(3, Ui.INK, 1);
-		k.beginFill(max < 1 ? Ui.GOLD_DARK : Ui.GOLD, 1);
+		k.lineStyle(2, Ui.INK, 0.9);
+		k.beginFill(off ? Ui.DISABLED : Ui.GOLD_LIGHT, 1);
 		k.drawCircle(0, HEIGHT / 2, KNOB / 2);
+		k.endFill();
+		k.lineStyle(2, off ? Ui.BRONZE : Ui.GOLD_DARK, 1);
+		k.drawCircle(0, HEIGHT / 2, KNOB / 2 - 2);
+		k.beginFill(off ? Ui.BRONZE : Ui.GOLD_DARK, 1);
+		k.drawCircle(0, HEIGHT / 2, 2.5);
 		k.endFill();
 		knob.x = knobX;
 	}

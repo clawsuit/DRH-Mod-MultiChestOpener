@@ -2,10 +2,10 @@
   "id": "multi_chest_opener",
   "name": "Multi Chest Opener",
   "description": "Opens or abandons several chests at once with a slider, and shows the loot with each weapon's icon.",
-  "version": "0.7.0",
+  "version": "0.9.0",
   "author": "iClawSuit",
   "api": "1.5",
   "entry": "Main",
   "uses": ["extends"],
-  "drh": "18"
+  "drh": "18-19"
 }

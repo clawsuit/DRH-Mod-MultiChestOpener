@@ -11,10 +11,21 @@ class Strings {
 		"chests" => "Chests",
 		"keys" => "Keys",
 		"gold" => "Gold",
+		"chips_chests" => "CHESTS",
+		"chips_keys" => "KEYS",
+		"chips_gold" => "GOLD",
+		"chips_no_key" => "NONE NEEDED",
+		"amount_open" => "CHESTS TO OPEN",
+		"amount_abandon" => "CHESTS TO ABANDON",
+		"busy_doing" => "ONE AFTER THE OTHER, NO WINDOW PER CHEST",
+		"abandon_busy_doing" => "DISCARDED ONE AFTER THE OTHER",
 		"max" => "MAX #1",
 		"cost_one" => "Cost: 1 key",
 		"cost_keys" => "Cost: #1 keys",
 		"cost_mixed" => "Cost: #1 keys + #2 with gold (#3)",
+		"cost_no_key" => "Cost: no key",
+		"cost_each_gold" => "Cost: #1 gold each, #2 total",
+		"no_key_needed" => "NO KEY NEEDED",
 		"pay_yes" => "PAY KEYS WITH GOLD: YES",
 		"pay_no" => "PAY KEYS WITH GOLD: NO",
 		"note" => "Opened one after the other, without a window per chest",
@@ -38,18 +49,27 @@ class Strings {
 		"abandon_note" => "This cannot be undone.",
 		"abandoned_title" => "ABANDONED",
 		"abandoned" => "#1 CHESTS ABANDONED",
+		"abandoned_one" => "1 CHEST ABANDONED",
 		"abandoned_stopped" => "#1 - #2 ABANDONED",
 		"busy_chest" => "CHEST #1 OF #2",
 		"busy_info" => "KEYS x#1        GOLD #2",
 		"loot_opened" => "#1 CHESTS OPENED",
+		"loot_opened_one" => "1 CHEST OPENED",
 		"loot_stopped" => "#1 - #2 OPENED",
 		"page" => "PAGE #1 / #2",
 		"ok" => "OK",
 		"no_currency" => "NO KEYS AND NO GOLD",
 		"no_keys_gold_off" => "NO KEYS - PAY WITH GOLD IS OFF",
 		"no_keys_gold_short" => "NO KEYS AND NOT ENOUGH GOLD",
+		"no_chests" => "NO CHESTS",
+		"stacks_full" => "THE STACKS ARE FULL",
+		"no_chest_to_open" => "NO CHEST CAN BE OPENED",
+		"stacks_full_items" => "FULL: #1",
+		"some_stacks_full" => "SOME STACKS ARE FULL: #1",
+		"stack_completes" => "#1 x#2 WOULD COMPLETE YOUR STACK (#3/#4)",
 		"level" => "LEVEL : #1",
 		"power" => "POWER #1",
+		"power_label" => "POWER",
 		"modifiers" => "MODIFIERS",
 		"none" => "NONE",
 		"legendary" => "LEGENDARY",
@@ -65,6 +85,8 @@ class Strings {
 		"run_timeout" => "THE SERVER DID NOT ANSWER",
 		"run_busy" => "THE STORAGE WAS BUSY, TRY AGAIN",
 		"run_storage_full" => "STORAGE IS FULL",
+		"run_stacks_full" => "THE STACKS ARE FULL",
+		"run_gold_short" => "NOT ENOUGH GOLD",
 		"run_partial" => "SOME CHESTS WERE BUSY"
 	];
 
@@ -75,10 +97,21 @@ class Strings {
 		"chests" => "Cofres",
 		"keys" => "Llaves",
 		"gold" => "Oro",
+		"chips_chests" => "COFRES",
+		"chips_keys" => "LLAVES",
+		"chips_gold" => "ORO",
+		"chips_no_key" => "NO HACE FALTA",
+		"amount_open" => "COFRES A ABRIR",
+		"amount_abandon" => "COFRES A ABANDONAR",
+		"busy_doing" => "SEGUIDOS, SIN VENTANA POR COFRE",
+		"abandon_busy_doing" => "SE DESCARTAN SEGUIDOS",
 		"max" => "MAX #1",
 		"cost_one" => "Coste: 1 llave",
 		"cost_keys" => "Coste: #1 llaves",
 		"cost_mixed" => "Coste: #1 llaves + #2 con oro (#3)",
+		"cost_no_key" => "Coste: sin llave",
+		"cost_each_gold" => "Coste: #1 de oro cada uno, #2 en total",
+		"no_key_needed" => "NO HACE FALTA LLAVE",
 		"pay_yes" => "PAGAR LLAVES CON ORO: SI",
 		"pay_no" => "PAGAR LLAVES CON ORO: NO",
 		"note" => "Se abren seguidos, sin ventana por cofre",
@@ -102,18 +135,27 @@ class Strings {
 		"abandon_note" => "No se puede deshacer.",
 		"abandoned_title" => "ABANDONADOS",
 		"abandoned" => "#1 COFRES ABANDONADOS",
+		"abandoned_one" => "1 COFRE ABANDONADO",
 		"abandoned_stopped" => "#1 - #2 ABANDONADOS",
 		"busy_chest" => "COFRE #1 DE #2",
 		"busy_info" => "LLAVES x#1        ORO #2",
 		"loot_opened" => "#1 COFRES ABIERTOS",
+		"loot_opened_one" => "1 COFRE ABIERTO",
 		"loot_stopped" => "#1 - #2 ABIERTOS",
 		"page" => "PAG #1 / #2",
 		"ok" => "VALE",
 		"no_currency" => "SIN LLAVES NI ORO",
 		"no_keys_gold_off" => "SIN LLAVES - EL PAGO CON ORO ESTA APAGADO",
 		"no_keys_gold_short" => "SIN LLAVES Y ORO INSUFICIENTE",
+		"no_chests" => "NO HAY COFRES",
+		"stacks_full" => "LOS STACKS ESTAN LLENOS",
+		"no_chest_to_open" => "NO SE PUEDE ABRIR NINGUN COFRE",
+		"stacks_full_items" => "LLENOS: #1",
+		"some_stacks_full" => "ALGUNOS STACKS ESTAN LLENOS: #1",
+		"stack_completes" => "#1 x#2 COMPLETARIA TU STACK (#3/#4)",
 		"level" => "NIVEL : #1",
 		"power" => "PODER #1",
+		"power_label" => "PODER",
 		"modifiers" => "MODIFICADORES",
 		"none" => "NINGUNO",
 		"legendary" => "LEGENDARIA",
@@ -129,6 +171,8 @@ class Strings {
 		"run_timeout" => "EL SERVIDOR NO RESPONDIO",
 		"run_busy" => "EL INVENTARIO ESTABA OCUPADO, INTENTA OTRA VEZ",
 		"run_storage_full" => "EL ALMACEN ESTA LLENO",
+		"run_stacks_full" => "LOS STACKS ESTAN LLENOS",
+		"run_gold_short" => "NO HAY ORO SUFICIENTE",
 		"run_partial" => "ALGUNOS COFRES ESTABAN OCUPADOS"
 	];
 
@@ -140,14 +184,17 @@ class Strings {
 		return value == null ? key : value;
 	}
 
-	/** A phrase with #1, #2 and #3 filled in. */
-	public static function f(key:String, a:String, b:String = null, c:String = null):String {
+	/** A phrase with #1, #2, #3 and #4 filled in. */
+	public static function f(key:String, a:String, b:String = null, c:String = null, d:String = null):String {
 		var text = t(key);
 		text = StringTools.replace(text, "#1", a);
 		if (b != null)
 			text = StringTools.replace(text, "#2", b);
 		if (c != null)
 			text = StringTools.replace(text, "#3", c);
+		if (d != null)
+			text = StringTools.replace(text, "#4", d);
 		return text;
 	}
 }
+

@@ -13,8 +13,6 @@ class Settings {
 
 	public var language:String = "en";
 
-	public var payGold:Bool = true;
-
 	var path:String;
 
 	var log:String->Void;
@@ -27,7 +25,7 @@ class Settings {
 
 	public function save():Void {
 		try {
-			File.saveContent(path, Json.stringify({language: language, payGold: payGold}, null, "\t"));
+			File.saveContent(path, Json.stringify({language: language}, null, "\t"));
 		} catch (error:Dynamic) {
 			log("could not save " + FILE + ": " + error);
 		}
@@ -47,8 +45,6 @@ class Settings {
 			var source:Dynamic = data.options != null ? data.options : data;
 			if (source.language != null)
 				language = Std.string(source.language) == "es" ? "es" : "en";
-			if (source.payGold != null)
-				payGold = source.payGold == true;
 		} catch (error:Dynamic) {
 			log("could not read " + FILE + ", the defaults apply: " + error);
 		}

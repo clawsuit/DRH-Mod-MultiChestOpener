@@ -290,16 +290,36 @@ class Main extends Mod {
 		}
 	}
 
-	/** How many the keys owned and the gold to buy more allow, up to the chests held. */
+	/**
+	 * How many can be opened: the keys owned, the ones the gold buys, and never more than the chests
+	 * held. The item boxes carry no key of their own but still charge their price in gold when the
+	 * server opens them, so what the account can pay limits them too.
+	 */
 	function maxFor(facade:DBFacade, inventoryInfo:DBInventoryInfo, gmId:Int, available:Int):Int {
-		var key = keyOf(inventoryInfo, gmId);
-		var keys = key == null ? 0 : Std.int(key.count);
-		var offer:GMOffer = key == null ? null : key.gmKeyOffer;
-		var buyable = 0;
-		if (settings.payGold && offer != null && offer.Price > 0 && offer.CurrencyType == GMOffer.BASIC_CURRENCY)
-			buyable = Std.int(Math.floor(facade.dbAccountInfo.basicCurrency / offer.Price));
-		var max = keys + buyable;
+		var max:Int;
+		if (!ChestRun.needsKeyFor(gmId)) {
+			max = payableFor(facade, gmId, available);
+		} else {
+			var key = keyOf(inventoryInfo, gmId);
+			if (key == null)
+				return 0;
+			var keys = Std.int(key.count);
+			var offer:GMOffer = key.gmKeyOffer;
+			var buyable = 0;
+			if (offer != null && offer.Price > 0 && offer.CurrencyType == GMOffer.BASIC_CURRENCY)
+				buyable = Std.int(Math.floor(facade.dbAccountInfo.basicCurrency / offer.Price));
+			max = keys + buyable;
+		}
 		return max > available ? available : max;
+	}
+
+	/** How many the gold in the account can pay for, when every chest of the kind is charged. */
+	function payableFor(facade:DBFacade, gmId:Int, available:Int):Int {
+		var price = priceFor(facade, gmId);
+		if (price <= 0)
+			return available;
+		var affordable = Std.int(Math.floor(facade.dbAccountInfo.basicCurrency / price));
+		return affordable > available ? available : affordable;
 	}
 
 	function openPanel(facade:DBFacade, chest:ChestInfo, inventoryInfo:DBInventoryInfo, available:Int, max:Int, original:Dynamic,
@@ -312,7 +332,6 @@ class Main extends Mod {
 		panel = new Panel(ctx.overlay, ctx.viewWidth, ctx.viewHeight);
 		panel.onOpen = startRun;
 		panel.onAbandon = startAbandon;
-		panel.onGold = setGold;
 		panel.onClose = closePanel;
 		panel.onStop = stopRun;
 		panel.onGame = useGameWindow;
@@ -324,32 +343,56 @@ class Main extends Mod {
 			wanted = max;
 		if (wanted < 1)
 			wanted = 1;
+		var needsKey = !abandon && ChestRun.needsKeyFor(gmId);
+		var warning:String = null;
+		var hint:String = null;
+		if (!abandon) {
+			warning = stackWarning(facade, gmId);
+			hint = stackHint(facade, gmId);
+		}
 		panel.ask(chestName(chest), chestColor(facade, chest), available, abandon ? 0 : keyCount(inventoryInfo, gmId),
-			abandon ? 0 : facade.dbAccountInfo.basicCurrency, abandon ? 0 : priceFor(inventoryInfo, gmId), abandon ? available : max, wanted,
-			settings.payGold, abandon);
+			abandon ? 0 : facade.dbAccountInfo.basicCurrency, abandon ? 0 : priceFor(facade, gmId), abandon ? available : max, wanted,
+			abandon, needsKey, warning, hint);
 	}
 
-	/** The gold toggle of the panel: the range it allows changes with it. */
-	function setGold(value:Bool):Void {
-		if (panel == null || panelAbandon)
-			return;
-		settings.payGold = value;
-		settings.save();
-		refreshNumbers();
+	/**
+	 * What stops the chest from being opened: nothing it can give fits the account. The server
+	 * refuses such a chest, so this is said before the run starts and no key is paid for.
+	 */
+	function stackWarning(facade:DBFacade, chestId:Int):String {
+		if (LootTable.hasRoom(facade, chestId))
+			return null;
+		var blocked = LootTable.blocked(facade, chestId);
+		return Strings.t("stacks_full") + " - " + Strings.t("no_chest_to_open") + "  " + Strings.f("stacks_full_items", blockedNames(blocked));
 	}
 
-	function refreshNumbers():Void {
-		var facade = ctx.core.facade;
-		if (panel == null || panelAbandon || facade == null)
-			return;
-		var inventoryInfo = facade.dbAccountInfo.inventoryInfo;
-		if (inventoryInfo == null)
-			return;
-		var available = ChestRun.count(inventoryInfo, gmId);
-		var max = maxFor(facade, inventoryInfo, gmId, available);
-		panel.numbers(available, keyCount(inventoryInfo, gmId), facade.dbAccountInfo.basicCurrency, priceFor(inventoryInfo, gmId), max,
-			settings.payGold);
+	/** The item the account is one short of to fill a stack, and the stacks that are full. */
+	function stackHint(facade:DBFacade, chestId:Int):String {
+		var completing = LootTable.completing(facade, chestId);
+		if (completing.length > 0) {
+			var drop = completing[0];
+			return Strings.f("stack_completes", drop.name, Std.string(drop.count), Std.string(drop.have), Std.string(drop.limit));
+		}
+		var blocked = LootTable.blocked(facade, chestId);
+		if (blocked.length > 0)
+			return Strings.f("some_stacks_full", blockedNames(blocked));
+		return null;
 	}
+
+	/** The stacks that are to the top, with how full they are. */
+	function blockedNames(blocked:Array<Drop>):String {
+		var names:Array<String> = [];
+		var i = 0;
+		while (i < blocked.length && i < 3) {
+			var drop = blocked[i];
+			names.push(drop.name + " " + drop.have + "/" + drop.limit);
+			i++;
+		}
+		return names.join(", ");
+	}
+
+
+
 
 	function toggleLanguage():Void {
 		settings.language = Strings.lang == "es" ? "en" : "es";
@@ -379,9 +422,8 @@ class Main extends Mod {
 		var heroId:UInt = avatar == null ? 0 : avatar.id;
 		var heroSkin:UInt = avatar == null ? 0 : avatar.skinId;
 		var fullInventory = ctx.isActive("full_inventory");
-		Log.write("run start amount=" + amount + " hero=" + heroId + " skin=" + heroSkin + " fullInventory=" + fullInventory
-			+ " payGold=" + settings.payGold);
-		var opening = new ChestRun(facade, gmId, settings.payGold, fullInventory, finishRun);
+		Log.write("run start amount=" + amount + " hero=" + heroId + " skin=" + heroSkin + " fullInventory=" + fullInventory);
+		var opening = new ChestRun(facade, gmId, fullInventory, priceFor(facade, gmId), finishRun);
 		run = opening;
 		opening.start(amount, heroId, heroSkin);
 	}
@@ -442,13 +484,20 @@ class Main extends Mod {
 		Log.flush();
 	}
 
+	/**
+	 * The chests are gone: the window closes rather than showing a second screen about it. Only a
+	 * failure keeps it open, since that is the one thing worth reading.
+	 */
 	function finishAbandon():Void {
 		if (dropRun == null || panel == null)
 			return;
 		var done = dropRun;
 		dropRun = null;
 		Log.write("abandon end done=" + done.done + " failed=" + done.failed);
-		panel.abandoned(done.done, done.message(), done.failed == null && !done.stoppedByPlayer);
+		if (done.failed == null)
+			closePanel();
+		else
+			panel.abandoned(done.done, done.message(), false);
 		Log.flush();
 	}
 
@@ -552,10 +601,40 @@ class Main extends Mod {
 		return key == null ? 0 : Std.int(key.count);
 	}
 
-	function priceFor(inventoryInfo:DBInventoryInfo, gmId:Int):Float {
-		var key = keyOf(inventoryInfo, gmId);
-		if (key == null || key.gmKeyOffer == null)
-			return 0;
-		return key.gmKeyOffer.Price;
+	/**
+	 * What one chest of the kind costs in gold. A keyed chest costs the price of its key; an item box
+	 * has no key of its own in the account, but the server still charges the price of the key the shop
+	 * sells for it, which the game's own table of keys carries.
+	 */
+	function priceFor(facade:DBFacade, gmId:Int):Float {
+		if (ChestRun.needsKeyFor(gmId)) {
+			var key = keyOf(facade.dbAccountInfo.inventoryInfo, gmId);
+			if (key == null || key.gmKeyOffer == null)
+				return 0;
+			return key.gmKeyOffer.Price;
+		}
+		return chargedFor(facade, gmId);
+	}
+
+	/** The price the game charges for opening one chest of that kind, from its own table of keys. */
+	static function chargedFor(facade:DBFacade, gmId:Int):Float {
+		try {
+			var keys = facade.gameMaster.Keys;
+			var i = 0;
+			while (i < keys.length) {
+				var entry = keys[i];
+				if (entry != null && Std.int(entry.ChestId) == gmId) {
+					var offer:GMOffer = cast facade.gameMaster.offerById.itemFor(entry.OfferId);
+					if (offer != null)
+						return offer.Price;
+				}
+				i++;
+			}
+		} catch (error:Dynamic) {}
+		return 0;
 	}
 }
+
+
+
+
