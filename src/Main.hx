@@ -360,8 +360,13 @@ class Main extends Mod {
 	 * refuses such a chest, so this is said before the run starts and no key is paid for.
 	 */
 	function stackWarning(facade:DBFacade, chestId:Int):String {
-		if (LootTable.hasRoom(facade, chestId))
+		var fullInventory = ctx.isActive("full_inventory");
+		if (ChestRun.canReceive(facade, chestId, fullInventory))
 			return null;
+		// The weapon storage is the other way a chest stops: a weapon dropped into a full one is
+		// refused by the server, and the key or the gold spent on it would be wasted.
+		if (!fullInventory && ChestRun.givesWeapons(chestId) && !ChestRun.weaponRoom(facade))
+			return Strings.t("weapon_storage_full");
 		var blocked = LootTable.blocked(facade, chestId);
 		return Strings.t("stacks_full") + " - " + Strings.t("no_chest_to_open") + "  " + Strings.f("stacks_full_items", blockedNames(blocked));
 	}

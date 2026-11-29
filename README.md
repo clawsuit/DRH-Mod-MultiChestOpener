@@ -10,10 +10,12 @@ Press **UNLOCK** on a chest in the town's storage and pick how many to open: fro
 - If there is nothing to pay with, the game's own window opens directly.
 - The keys you own go first. Past them the gold buys the rest, and spending gold always asks for a second press.
 - The small and royal item boxes need no key, but the server charges their own price in gold when they open: the window shows it per chest and in total.
-- With a full weapon storage the open run stops before opening anything and leaves the chests to you.
+- With a full weapon storage the open run stops before opening anything and leaves the chests to you. This is the weapon storage (`unequippedWeaponCount < storageLimitWeapon`), checked apart from the stacks, and it only stops the chests that give weapons: the item boxes are not affected.
 - A purchase the server refuses is tried again a few times before the run gives up.
 - Before a chest is opened the mod checks that the account can still take what it gives: a stack already at x99 cannot be filled again, and the server refuses such a chest. When nothing fits, the run stops without spending anything.
-- If the server refuses a chest, the run stops and says so.
+- A **fail callback carries no reason**, so the account is read again when one arrives. A weapon chest whose storage has no free slot stops at once, before another key or more gold is spent. A box of stackables keeps going while any of its drops still fits, so one stack at x99 does not end the run.
+- A weapon chest that still has a weapon slot but whose stackables are all full stops as well: the failed drop was one of those, and paying for the same chest again would only repeat the failure.
+- If the server refuses a chest for another reason, the run stops and says so.
 - Chests the server is still busy with are retried once.
 
 The loot comes as a grid with the icon of everything that dropped, its name in its rarity colour and its count. Rest the cursor on a weapon to read it as the game does: the icons of its abilities, its power in a red banner and the level it asks for. English and Spanish, switched by the **EN/ES** button and remembered by the mod.

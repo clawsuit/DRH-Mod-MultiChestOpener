@@ -14,8 +14,12 @@ import haxe.Timer;
  *
  * The item boxes open without a key, as the game opens them: their key is not a thing the shop
  * sells, so buying it is refused by the server. A purchase the server refuses is tried again a
- * few times before the run gives up, and a chest whose loot no longer fits in the account's
- * stacks is not opened at all, so no gold is spent for nothing.
+ * few times before the run gives up.
+ *
+ * A fail callback carries no reason, so the account is read again when one comes: a chest that gives
+ * weapons stops as soon as the weapon storage has no free slot, while a box of stackables keeps
+ * going while any of its drops still fits. With the Full Inventory mod running only the stacks are
+ * checked, since that mod is there to take weapons past the limit.
  */
 class ChestRun {
 	/** Seconds a request may take before the run gives up. */
@@ -222,6 +226,52 @@ class ChestRun {
 		return gmId != SMALL_BOX && gmId != ROYAL_BOX;
 	}
 
+	/**
+	 * Whether this kind of chest can give a weapon. The rarity chests can, and the item boxes only
+	 * give stackables, so they never need room in the weapon storage.
+	 */
+	public static function givesWeapons(gmId:Int):Bool {
+		return gmId != SMALL_BOX && gmId != ROYAL_BOX;
+	}
+
+	/** Whether the account has an empty slot for a weapon: `unequippedWeaponCount < storageLimitWeapon`. */
+	public static function weaponRoom(facade:DBFacade):Bool {
+		var info = facade == null || facade.dbAccountInfo == null ? null : facade.dbAccountInfo.inventoryInfo;
+		if (info == null)
+			return true;
+		try {
+			return info.isThereEmptySpaceInWeaponStorage();
+		} catch (error:Dynamic) {
+			return true;
+		}
+	}
+
+	/**
+	 * Whether opening this kind of chest still has something to give the account.
+	 *
+	 * A chest that gives weapons needs a free weapon slot: without one the server refuses the drop
+	 * and the key or the gold spent on it is lost, so it stops there even if its stackables would
+	 * still fit. A box of stackables keeps going while any of its drops fits.
+	 *
+	 * With the Full Inventory mod running the weapon storage is not a wall: that mod is there to
+	 * take weapons past the limit, so only the stacks are checked.
+	 */
+	public static function canReceive(facade:DBFacade, gmId:Int, fullInventory:Bool):Bool {
+		var weapons = givesWeapons(gmId);
+		if (weapons && !fullInventory && !weaponRoom(facade))
+			return false;
+		return weapons || LootTable.hasRoom(facade, gmId);
+	}
+
+	/** Why it cannot receive: the weapon storage or the stacks. Null when it can. */
+	public static function blockedCode(facade:DBFacade, gmId:Int, fullInventory:Bool):String {
+		if (canReceive(facade, gmId, fullInventory))
+			return null;
+		if (!fullInventory && givesWeapons(gmId) && !weaponRoom(facade))
+			return "STORAGE";
+		return "STACKS";
+	}
+
 	/** Whether this kind of chest needs a key. */
 	function needsKey():Bool {
 		return needsKeyFor(gmId);
@@ -244,6 +294,11 @@ class ChestRun {
 		return LootTable.hasRoom(facade, gmId);
 	}
 
+	/** Whether opening this chest would still give the account something. */
+	function canStillReceive():Bool {
+		return canReceive(facade, gmId, fullInventory);
+	}
+
 	function step():Void {
 		if (finished)
 			return;
@@ -257,10 +312,11 @@ class ChestRun {
 			return;
 		}
 		// Nothing this chest can give would fit the account: opening it would be refused, and the
-		// key paid for it would be gold spent for nothing.
-		if (!roomForLoot()) {
-			Log.write("no room: stacks are full");
-			failed = "STACKS";
+		// key paid for it would be gold spent for nothing. A weapon chest needs a free weapon slot;
+		// a box of stackables keeps going while any of its drops still fits.
+		if (!canStillReceive()) {
+			failed = blockedCode(facade, gmId, fullInventory);
+			Log.write("no room: " + failed);
 			finish();
 			return;
 		}
@@ -316,7 +372,10 @@ class ChestRun {
 			waitingSince = Timer.stamp();
 			try {
 				var done:Dynamic = onOpened;
-				var failedCallback:Dynamic = onOpenFailed;
+				    var failedCallback:Dynamic = function() {
+					rows.unshift(row);
+					onOpenFailed();
+				};
 				info.openChest(row, heroId, heroSkin, done, failedCallback);
 			} catch (error:Dynamic) {
 				busy = false;
@@ -402,11 +461,22 @@ class ChestRun {
 
 	function onOpenFailed():Void {
 		busy = false;
-		// A chest the account cannot hold the loot of is refused by the server: say so, not that
-		// the chest itself was refused.
-		failed = roomForLoot() ? "REJECTED" : "STACKS";
-		Log.write("open failed: " + failed);
-		finish();
+		// A fail callback carries no reason: the account is read again to see whether it filled up.
+		if (!canStillReceive()) {
+			failed = blockedCode(facade, gmId, fullInventory);
+			Log.write("open failed: " + failed);
+			finish();
+			return;
+		}
+		// A weapon chest still has a slot, but none of its stackables fit: the drop that failed was
+		// one of those, and paying for the same chest again would only repeat the failure.
+		if (givesWeapons(gmId) && !roomForLoot()) {
+			failed = "STACKS";
+			Log.write("open failed: stacks, weapon chest");
+			finish();
+			return;
+		}
+		next();
 	}
 
 	/**
@@ -512,4 +582,3 @@ class ChestRun {
 		return offer == null ? 0 : offer.Price;
 	}
 }
-
