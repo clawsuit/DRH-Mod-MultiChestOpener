@@ -10,11 +10,11 @@ Press **UNLOCK** on a chest in the town's storage and pick how many to open: fro
 - If there is nothing to pay with, the game's own window opens directly.
 - The keys you own go first. Past them the gold buys the rest, and spending gold always asks for a second press.
 - The small and royal item boxes need no key, but the server charges their own price in gold when they open: the window shows it per chest and in total.
-- With a full weapon storage the open run stops before opening anything and leaves the chests to you. This is the weapon storage (`unequippedWeaponCount < storageLimitWeapon`), checked apart from the stacks, and it only stops the chests that give weapons: the item boxes are not affected.
+- With a full weapon storage the open run stops before opening anything and leaves the chests to you. This is the game's own storage check (`hasRoomToOpenChest`), applied to every chest, the item boxes included: when it fails, the window warns and disables OPEN, as it does for a Legendary chest.
 - A purchase the server refuses is tried again a few times before the run gives up.
 - Before a chest is opened the mod checks that the account can still take what it gives: a stack already at x99 cannot be filled again, and the server refuses such a chest. When nothing fits, the run stops without spending anything.
-- A **fail callback carries no reason**, so the account is read again when one arrives. A weapon chest whose storage has no free slot stops at once, before another key or more gold is spent. A box of stackables keeps going while any of its drops still fits, so one stack at x99 does not end the run.
-- A weapon chest that still has a weapon slot but whose stackables are all full stops as well: the failed drop was one of those, and paying for the same chest again would only repeat the failure.
+- The server's reason is read from the account error callback, not guessed. A `-537` (the chosen stack is full) is retried up to five times in a row, so a box of stackables keeps going while another of its drops fits and one stack at x99 does not end the run. Any other error stops the run.
+- A weapon chest whose storage has no free slot stops at once, before another key or more gold is spent. A weapon chest that still has a weapon slot but whose stackables are all full stops as well.
 - If the server refuses a chest for another reason, the run stops and says so.
 - Chests the server is still busy with are retried once.
 
@@ -37,9 +37,11 @@ The slider's maximum is what your keys and gold allow right now:
 - the keys you can **buy with gold**, while **PAY KEYS WITH GOLD** is on;
 - and never more than the chests you own of that kind.
 
-Small and royal item boxes have no stored keys of their own, so the mod buys their key with gold and opens them the same way. If there is nothing it can pay with, it opens the game's own window instead, where gems can be used.
-
-**The item boxes are the exception:** the game opens them without a key, and their key is not a thing the shop sells, so the server refuses to sell it. The mod opens them the way the game does, without buying anything and without spending gold.
+Small and royal item boxes need no key. The mod opens them the way the game does,
+without buying a key: their key is not sold in the shop. The server charges their
+own price in gold when they open, so the window shows that price per chest and in
+total, and the run needs enough gold for it. If the account cannot pay for even
+one, the game's own window opens instead.
 
 ### Abandon
 1. Press **ABANDON** on the chest's card.
@@ -51,7 +53,7 @@ Only the town inventory's chests are affected. The dungeon summary's KEEP / DROP
 ## Details
 
 - Chests are handled one at a time against the server, waiting for each answer, so the inventory, keys and gold update as if you did it by hand.
-- The window is centred on the screen whatever its size: the mod measures the screen from the game's stage rather than trusting the view size the api reports, which is not the overlay's own.
+- The window is centred on the game's 16:9 view. At 16:9 this is the same rectangle as `context.viewWidth` and `viewHeight`; at other window ratios the stage is clamped to 16:9, so the black bars are left out.
 - The panel follows the game's look: a plate of dark wood under a gold rim, the title on a sign with its diamonds, the account's numbers as chips, the amount as a large numeral, and one gold action. Depth is made of flat layers, since a gradient fill would not compile in the batch the mods ship in.
 - The per-chest reveal window is not shown when opening in bulk; the loot is shown at the end. Use **GAME WINDOW** for the normal reveal.
 - Every visit starts at **1** chest; the amount is not remembered.

@@ -280,9 +280,9 @@ class Panel {
 	}
 
 	/**
-	 * The screen in the overlay's own coordinates. The view size the api reports is not it: the
-	 * overlay may be scaled by the game, so the two corners are laid over the stage and read back
-	 * here. Without a stage the reported view is used as it comes.
+	 * The screen in the overlay's own coordinates: the game's 16:9 view. The stage is measured and
+	 * clamped to 16:9, so at 16:9 this is the same rectangle as `viewWidth`/`viewHeight`, while at
+	 * other window ratios the black bars are left out. The API view is only the fallback.
 	 */
 	function refreshArea():Void {
 		area = null;
@@ -294,14 +294,29 @@ class Panel {
 				var width = bottomRight.x - topLeft.x;
 				var height = bottomRight.y - topLeft.y;
 				if (width > 1 && height > 1) {
-					area = new Rectangle(topLeft.x, topLeft.y, width, height);
+					var x = topLeft.x;
+					var y = topLeft.y;
+					var target = 16.0 / 9.0;
+					if (width / height > target) {
+						var clipped = height * target;
+						x += (width - clipped) / 2;
+						width = clipped;
+					} else if (width / height < target) {
+						var clipped = width / target;
+						y += (height - clipped) / 2;
+						height = clipped;
+					}
+					area = new Rectangle(x, y, width, height);
 					viewWidth = width;
 					viewHeight = height;
 				}
 			} catch (error:Dynamic) {}
 		}
+		if (area == null && viewWidth > 1 && viewHeight > 1)
+			area = new Rectangle(0, 0, viewWidth, viewHeight);
 		if (area == null)
 			area = new Rectangle(0, 0, viewWidth <= 0 ? W : viewWidth, viewHeight <= 0 ? H : viewHeight);
+		Log.write("panel area=" + area.width + "x" + area.height + " @" + area.x + "," + area.y);
 	}
 
 	/** The window shrinks to fit the screen, never below the smallest size it stays readable at. */

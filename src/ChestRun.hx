@@ -21,6 +21,7 @@ import haxe.Timer;
  * going while any of its drops still fits. With the Full Inventory mod running only the stacks are
  * checked, since that mod is there to take weapons past the limit.
  */
+@:privateAccess
 class ChestRun {
 	/** Seconds a request may take before the run gives up. */
 	static inline final TIMEOUT = 20.0;
@@ -39,6 +40,9 @@ class ChestRun {
 
 	/** The royal item box: the game opens it without a key. */
 	public static inline final ROYAL_BOX = 60006;
+
+	/** How many consecutive -537 refusals (a full stack) are retried before the run stops. */
+	static inline final STACK_REFUSALS = 5;
 
 	/** How many are to be opened, and how many were. */
 	public var total:Int = 0;
@@ -92,6 +96,24 @@ class ChestRun {
 
 	var onDone:Void->Void;
 
+	var wrappedInfo:DBInventoryInfo;
+
+	var originalParseError:Dynamic;
+
+	var wrapping:Bool = false;
+
+	var capturingError:Bool = false;
+
+	var lastErrorCode:Int = 0;
+
+	var lastErrorMessage:String = "";
+
+	var lastErrorStack:Bool = false;
+
+	var lastErrorCaptured:Bool = false;
+
+	var stackRefusals:Int = 0;
+
 	public function new(facade:DBFacade, gmId:Int, fullInventory:Bool, charge:Float, onDone:Void->Void) {
 		this.facade = facade;
 		this.gmId = gmId;
@@ -141,6 +163,7 @@ class ChestRun {
 		total = amount < rows.length ? amount : rows.length;
 		if (total < 0)
 			total = 0;
+		wrapParseError();
 		step();
 	}
 
@@ -235,16 +258,24 @@ class ChestRun {
 	}
 
 	/** Whether the account has an empty slot for a weapon: `unequippedWeaponCount < storageLimitWeapon`. */
-	public static function weaponRoom(facade:DBFacade):Bool {
-		var info = facade == null || facade.dbAccountInfo == null ? null : facade.dbAccountInfo.inventoryInfo;
-		if (info == null)
-			return true;
-		try {
-			return info.isThereEmptySpaceInWeaponStorage();
-		} catch (error:Dynamic) {
-			return true;
-		}
-	}
+public static function weaponRoom(facade:DBFacade):Bool {
+    var info = facade == null || facade.dbAccountInfo == null ? null : facade.dbAccountInfo.inventoryInfo;
+    if (info == null)
+        return true;
+
+    try {
+        var result:Bool = info.isThereEmptySpaceInWeaponStorage();
+
+        var current:Int = info.unequippedWeaponCount;
+        var max:Int = info.storageLimitWeapon;
+
+        Log.write("[weaponRoom] Weapons: " + current + "/" + max + " | Remaining: " + (max - current) + " | Can receive: " + result);
+
+        return result;
+    } catch (error:Dynamic) {
+        return true;
+    }
+}
 
 	/**
 	 * Whether opening this kind of chest still has something to give the account.
@@ -257,17 +288,31 @@ class ChestRun {
 	 * take weapons past the limit, so only the stacks are checked.
 	 */
 	public static function canReceive(facade:DBFacade, gmId:Int, fullInventory:Bool):Bool {
-		var weapons = givesWeapons(gmId);
-		if (weapons && !fullInventory && !weaponRoom(facade))
+		if (!fullInventory && !storageAllows(facade, gmId))
 			return false;
-		return weapons || LootTable.hasRoom(facade, gmId);
+		return givesWeapons(gmId) || LootTable.hasRoom(facade, gmId);
+	}
+
+	/**
+	 * Whether the game itself would let a chest of this kind open now: its weapon-storage rule,
+	 * which applies to every chest, the item boxes included.
+	 */
+	public static function storageAllows(facade:DBFacade, gmId:Int):Bool {
+		var info = facade == null || facade.dbAccountInfo == null ? null : facade.dbAccountInfo.inventoryInfo;
+		if (info == null)
+			return true;
+		try {
+			return info.hasRoomToOpenChest(gmId);
+		} catch (error:Dynamic) {
+			return true;
+		}
 	}
 
 	/** Why it cannot receive: the weapon storage or the stacks. Null when it can. */
 	public static function blockedCode(facade:DBFacade, gmId:Int, fullInventory:Bool):String {
 		if (canReceive(facade, gmId, fullInventory))
 			return null;
-		if (!fullInventory && givesWeapons(gmId) && !weaponRoom(facade))
+		if (!fullInventory && !storageAllows(facade, gmId))
 			return "STORAGE";
 		return "STACKS";
 	}
@@ -363,18 +408,22 @@ class ChestRun {
 				Log.write("row gone " + row);
 				continue;
 			}
-			if (!fullInventory && !info.hasRoomToOpenChest(gmId)) {
-				failed = "STORAGE";
+			if (!canStillReceive()) {
+				failed = blockedCode(facade, gmId, fullInventory);
 				finish();
 				return;
 			}
+			lastErrorCaptured = false;
+			lastErrorStack = false;
+			lastErrorCode = 0;
+			lastErrorMessage = "";
+			capturingError = true;
 			busy = true;
 			waitingSince = Timer.stamp();
 			try {
 				var done:Dynamic = onOpened;
-				    var failedCallback:Dynamic = function() {
-					rows.unshift(row);
-					onOpenFailed();
+				var failedCallback:Dynamic = function() {
+					onOpenFailed(row);
 				};
 				info.openChest(row, heroId, heroSkin, done, failedCallback);
 			} catch (error:Dynamic) {
@@ -450,6 +499,8 @@ class ChestRun {
 
 	/** The server accepted an open: its answer is already read into the account, so the next one goes. */
 	function onOpened(row:Dynamic, details:Dynamic):Void {
+		capturingError = false;
+		stackRefusals = 0;
 		busy = false;
 		opened++;
 		try {
@@ -459,24 +510,49 @@ class ChestRun {
 		next();
 	}
 
-	function onOpenFailed():Void {
+	function onOpenFailed(row:UInt):Void {
 		busy = false;
-		// A fail callback carries no reason: the account is read again to see whether it filled up.
+		capturingError = false;
+		var captured = lastErrorCaptured;
+		var stack = lastErrorStack;
+		lastErrorCaptured = false;
+
+		if (captured) {
+			if (stack) {
+				if (stackRefusals < STACK_REFUSALS) {
+					stackRefusals++;
+					rows.unshift(row);
+					retryAt = Timer.stamp() + RETRY_DELAY;
+					Log.write("open failed: -537 retry " + stackRefusals + "/" + STACK_REFUSALS + " row " + row);
+					return;
+				}
+				failed = "STACKS";
+				Log.write("open failed: -537 limit reached");
+				finish();
+				return;
+			}
+			failed = "REJECTED";
+			Log.write("open failed: " + lastErrorCode + " " + lastErrorMessage);
+			finish();
+			return;
+		}
+
+		// No parse error captured (unexpected): use the account state as a fallback.
 		if (!canStillReceive()) {
 			failed = blockedCode(facade, gmId, fullInventory);
 			Log.write("open failed: " + failed);
 			finish();
 			return;
 		}
-		// A weapon chest still has a slot, but none of its stackables fit: the drop that failed was
-		// one of those, and paying for the same chest again would only repeat the failure.
 		if (givesWeapons(gmId) && !roomForLoot()) {
 			failed = "STACKS";
 			Log.write("open failed: stacks, weapon chest");
 			finish();
 			return;
 		}
-		next();
+		failed = "REJECTED";
+		Log.write("open failed: refused");
+		finish();
 	}
 
 	/**
@@ -543,6 +619,52 @@ class ChestRun {
 		loot.push(item);
 	}
 
+	/** Wraps the inventory's parse-error callback for the run, so the reason of a refusal is known. */
+	function wrapParseError():Void {
+		if (wrapping)
+			return;
+		wrappedInfo = facade.dbAccountInfo.inventoryInfo;
+		if (wrappedInfo == null)
+			return;
+		originalParseError = wrappedInfo.mParseErrorCallback;
+		if (originalParseError == null)
+			return;
+		wrappedInfo.mParseErrorCallback = function(error:Dynamic) {
+			var code = 0;
+			var message = "";
+			try {
+				code = Std.int(Reflect.field(error, "errorID"));
+			} catch (e:Dynamic) {}
+			try {
+				message = Std.string(Reflect.field(error, "message"));
+			} catch (e:Dynamic) {}
+			var stack = code == -537 || StringTools.startsWith(message, "Open chest did not award anything for offer:");
+			if (capturingError) {
+				lastErrorCode = code;
+				lastErrorMessage = message;
+				lastErrorStack = stack;
+				lastErrorCaptured = true;
+			}
+			// A -537 this run handles is not passed on: no "Error getting account info." popup.
+			if (!stack || !capturingError) {
+				if (originalParseError != null)
+					originalParseError(error);
+			}
+		};
+		wrapping = true;
+	}
+
+	function restoreParseError():Void {
+		capturingError = false;
+		if (!wrapping)
+			return;
+		if (wrappedInfo != null && originalParseError != null)
+			wrappedInfo.mParseErrorCallback = originalParseError;
+		wrapping = false;
+		wrappedInfo = null;
+		originalParseError = null;
+	}
+
 	function finish():Void {
 		if (finished)
 			return;
@@ -550,6 +672,7 @@ class ChestRun {
 		busy = false;
 		retryAt = 0;
 		buyRetryAt = 0;
+		restoreParseError();
 		Log.flush();
 		if (onDone != null)
 			onDone();
